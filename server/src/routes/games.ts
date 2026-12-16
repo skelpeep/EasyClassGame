@@ -15,7 +15,10 @@ import {
 } from '@teacher-gen/shared';
 import { getDb, withTransaction } from '../db/index.js';
 import { requireAuth, type AuthVariables } from '../middleware/auth.js';
-import { deductCreditsForUsage } from '../services/credits.js';
+import {
+  deductCreditsForUsageInTransaction,
+  roundCredits,
+} from '../services/credits.js';
 import { validateGeneratedHtml } from '../services/html-validator.js';
 import {
   cancelJobForUser,
@@ -369,52 +372,61 @@ gameRoutes.post('/plan', async (c) => {
       },
     );
 
-    const parsed = JSON.parse(extractJsonFromOutput(result.content)) as GamePlan;
+    let parsed: GamePlan;
+    try {
+      parsed = JSON.parse(extractJsonFromOutput(result.content)) as GamePlan;
+    } catch {
+      return c.json({ error: '模型返回的策划格式异常，请稍后重试' }, 502);
+    }
     const { plan, fixedCount } = verifyMathInPlan(parsed);
     const title = plan.title || prompt.slice(0, 16);
 
-    const savedSession = withTransaction((db) => {
+    const { savedSession, billing } = withTransaction((db) => {
+      let session: { gameId: string; shortCode: string };
       if (existingGame) {
         const id = String(existingGame.id);
         db.prepare(`UPDATE games SET title = ?, updated_at = datetime('now') WHERE id = ?`).run(
           title,
           id,
         );
-        return { gameId: id, shortCode: String(existingGame.short_code) };
+        session = { gameId: id, shortCode: String(existingGame.short_code) };
+      } else {
+        const id = crypto.randomUUID();
+        const shortCode = generateShortCode();
+        db.prepare(`INSERT INTO games (id, user_id, title, short_code) VALUES (?, ?, ?, ?)`).run(
+          id,
+          user.id,
+          title,
+          shortCode,
+        );
+        session = { gameId: id, shortCode };
       }
-      const id = crypto.randomUUID();
-      const shortCode = generateShortCode();
-      db.prepare(`INSERT INTO games (id, user_id, title, short_code) VALUES (?, ?, ?, ?)`).run(
-        id,
-        user.id,
-        title,
-        shortCode,
-      );
-      return { gameId: id, shortCode };
-    });
 
-    const billing = deductCreditsForUsage({
-      userId: user.id,
-      gameId: savedSession.gameId,
-      actionType: 'generate',
-      promptTokens: result.usage.promptTokens,
-      cachedTokens: result.usage.cachedTokens,
-      cacheWriteTokens: result.usage.cacheWriteTokens,
-      completionTokens: result.usage.completionTokens,
-      reasoningTokens: result.usage.reasoningTokens,
-      modelName: result.model,
-      segments: [
-        {
-          tier: result.tier,
-          model: result.model,
-          promptTokens: result.usage.promptTokens,
-          cachedTokens: result.usage.cachedTokens,
-          cacheWriteTokens: result.usage.cacheWriteTokens,
-          completionTokens: result.usage.completionTokens,
-          reasoningTokens: result.usage.reasoningTokens,
-        },
-      ],
-      remark: `审题策划 [${result.model}]：${title}`,
+      const txBilling = deductCreditsForUsageInTransaction(db, {
+        userId: user.id,
+        gameId: session.gameId,
+        actionType: 'generate',
+        promptTokens: result.usage.promptTokens,
+        cachedTokens: result.usage.cachedTokens,
+        cacheWriteTokens: result.usage.cacheWriteTokens,
+        completionTokens: result.usage.completionTokens,
+        reasoningTokens: result.usage.reasoningTokens,
+        modelName: result.model,
+        segments: [
+          {
+            tier: result.tier,
+            model: result.model,
+            promptTokens: result.usage.promptTokens,
+            cachedTokens: result.usage.cachedTokens,
+            cacheWriteTokens: result.usage.cacheWriteTokens,
+            completionTokens: result.usage.completionTokens,
+            reasoningTokens: result.usage.reasoningTokens,
+          },
+        ],
+        remark: `审题策划 [${result.model}]：${title}`,
+      });
+
+      return { savedSession: session, billing: txBilling };
     });
 
     const uncachedIn = Math.max(
@@ -547,7 +559,7 @@ gameRoutes.get('/:id', (c) => {
       promptTokens: Number(v.prompt_tokens),
       cachedTokens: Number(v.cached_tokens ?? 0),
       completionTokens: Number(v.completion_tokens),
-      creditsCost: Number(v.credits_cost),
+      creditsCost: roundCredits(Number(v.credits_cost)),
       createdAt: String(v.created_at),
       hasHtml: true,
     })),
@@ -739,40 +751,53 @@ gameRoutes.post('/:id/repair', async (c) => {
     });
     const fixedHtml = extractHtmlFromOutput(res.content);
     const check = validateGeneratedHtml(fixedHtml);
-    const finalHtml = check.valid ? fixedHtml : fixedHtml;
-
-    deductCreditsForUsage({
-      userId: user.id,
-      gameId,
-      actionType: 'repair_free',
-      promptTokens: res.usage.promptTokens,
-      cachedTokens: res.usage.cachedTokens,
-      cacheWriteTokens: res.usage.cacheWriteTokens,
-      completionTokens: res.usage.completionTokens,
-      reasoningTokens: res.usage.reasoningTokens,
-      modelName: res.model,
-      remark: `${isAuto ? '沙盒自动修复' : '一键免费修复'} [${res.model}]：${String(gameRow.title)}`,
-    });
+    if (!check.valid && fixedHtml.trim().length < 200) {
+      return c.json(
+        { error: `自动修复返回的代码不完整（${check.issues[0] ?? 'HTML 无效'}），已保留原版本` },
+        502,
+      );
+    }
 
     const saved = withTransaction((tx) => {
+      const repairBilling = deductCreditsForUsageInTransaction(tx, {
+        userId: user.id,
+        gameId,
+        actionType: 'repair_free',
+        promptTokens: res.usage.promptTokens,
+        cachedTokens: res.usage.cachedTokens,
+        cacheWriteTokens: res.usage.cacheWriteTokens,
+        completionTokens: res.usage.completionTokens,
+        reasoningTokens: res.usage.reasoningTokens,
+        modelName: res.model,
+        remark: `${isAuto ? '沙盒自动修复' : '一键免费修复'} [${res.model}]：${String(gameRow.title)}`,
+      });
+
       const maxV = tx
         .prepare(`SELECT COALESCE(MAX(version_num), 0) AS m FROM game_versions WHERE game_id = ?`)
         .get(gameId) as { m: number };
       const nextNum = Number(maxV.m) + 1;
       const vRes = tx
         .prepare(
-          `INSERT INTO game_versions (game_id, version_num, edit_type, prompt, html_code, prompt_tokens, cached_tokens, completion_tokens, credits_cost)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)`,
+          `INSERT INTO game_versions (
+             game_id, version_num, edit_type, prompt, html_code,
+             prompt_tokens, cached_tokens, cache_write_tokens, completion_tokens, reasoning_tokens,
+             model_name, official_yuan, credits_cost
+           )
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`,
         )
         .run(
           gameId,
           nextNum,
           isAuto ? 'auto_repair' : 'manual_repair',
           `[修复] ${errorInfo.slice(0, 200)}`,
-          finalHtml,
+          fixedHtml,
           res.usage.promptTokens,
           res.usage.cachedTokens,
+          res.usage.cacheWriteTokens,
           res.usage.completionTokens,
+          res.usage.reasoningTokens,
+          res.model,
+          repairBilling.officialYuan,
         );
       const versionId = Number(vRes.lastInsertRowid);
       tx.prepare(
@@ -792,7 +817,7 @@ gameRoutes.post('/:id/repair', async (c) => {
       ok: true,
       versionId: saved.versionId,
       versionNum: saved.versionNum,
-      htmlCode: finalHtml,
+      htmlCode: fixedHtml,
     });
   } catch (err) {
     return c.json({ error: err instanceof Error ? err.message : '自动修复失败' }, 500);

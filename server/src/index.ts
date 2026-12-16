@@ -9,6 +9,7 @@ import { adminRoutes } from './routes/admin.js';
 import { authRoutes } from './routes/auth.js';
 import { gameRoutes } from './routes/games.js';
 import { playRoutes } from './routes/play.js';
+import { resolveSafeStaticPath } from './services/static-path.js';
 
 // Initialize SQLite database & seed admin/settings on startup
 getDb();
@@ -32,9 +33,9 @@ if (fs.existsSync(webDistDir)) {
     if (reqPath.startsWith('/api/') || reqPath.startsWith('/play/')) {
       return c.json({ error: 'Not Found' }, 404);
     }
-    const staticCandidate = path.join(webDistDir, reqPath.replace(/^\/+/, ''));
+    const staticCandidate = resolveSafeStaticPath(webDistDir, reqPath);
     if (
-      reqPath !== '/' &&
+      staticCandidate &&
       fs.existsSync(staticCandidate) &&
       fs.statSync(staticCandidate).isFile()
     ) {

@@ -32,6 +32,10 @@ export const config = {
     .split(',')
     .map((ip) => ip.trim())
     .filter(Boolean),
+  allowedLlmHosts: (process.env.ALLOWED_LLM_HOSTS || '')
+    .split(',')
+    .map((host) => host.trim().toLowerCase())
+    .filter(Boolean),
   defaultLlmBaseUrl: process.env.LLM_BASE_URL || 'https://api.deepseek.com/v1',
   defaultLlmApiKey: process.env.LLM_API_KEY || '',
   defaultLlmModel: process.env.LLM_MODEL || 'deepseek-chat',

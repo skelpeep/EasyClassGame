@@ -4,6 +4,15 @@ import { getDb } from '../db/index.js';
 
 export const playRoutes = new Hono();
 
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 playRoutes.get('/api/play/:shortCode/meta', (c) => {
   const shortCode = c.req.param('shortCode').trim();
   const db = getDb();
@@ -48,7 +57,7 @@ playRoutes.get('/play/:shortCode', (c) => {
        <style>body{margin:0;height:100vh;display:flex;align-items:center;justify-content:center;font-family:system-ui,sans-serif;background:#f8fafc;color:#1e293b;text-align:center;}
        .box{background:#fff;padding:40px 48px;border-radius:20px;box-shadow:0 12px 32px rgba(0,0,0,0.08);}
        a{display:inline-block;margin-top:18px;padding:12px 24px;background:#2563eb;color:#fff;text-decoration:none;border-radius:12px;font-weight:700;}</style></head>
-       <body><div class="box"><h1>未找到课堂码 ${shortCode.replace(/</g, '&lt;')}</h1><p>请确认 6 位数字课堂码是否正确，或联系任课老师。</p><a href="/code">重新输入课堂码</a></div></body></html>`,
+       <body><div class="box"><h1>未找到课堂码 ${escapeHtml(shortCode)}</h1><p>请确认 6 位数字课堂码是否正确，或联系任课老师。</p><a href="/code">重新输入课堂码</a></div></body></html>`,
       404,
     );
   }

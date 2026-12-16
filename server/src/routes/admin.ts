@@ -8,12 +8,13 @@ import {
   type TemplateDemo,
   type UserInfo,
 } from '@teacher-gen/shared';
-import { getDb } from '../db/index.js';
+import { getDb, withTransaction } from '../db/index.js';
 import { requireAdmin, requireAuth, type AuthVariables } from '../middleware/auth.js';
 import { adminAdjustCredits, roundCredits } from '../services/credits.js';
 import { deleteModelPricing, listModelPricing, upsertModelPricing } from '../services/pricing.js';
 import { getSystemSettings, maskApiKey, updateSystemSettings } from '../services/settings.js';
 import { hashPassword } from '../services/auth.js';
+import { validateOutboundLlmUrl } from '../services/url-guard.js';
 
 export const adminRoutes = new Hono<{ Variables: AuthVariables }>();
 
@@ -100,47 +101,82 @@ adminRoutes.post('/users', async (c) => {
   const credits = Math.max(0, Math.round(Number(body?.credits ?? 100)));
   const role = body?.role === 'admin' ? 'admin' : 'teacher';
 
-  if (!username || password.length < 6) {
-    return c.json({ error: '请输入有效用户名和至少 6 位密码' }, 400);
+  if (!username || password.length < 6 || password.length > 64) {
+    return c.json({ error: '请输入有效用户名和 6~64 位密码' }, 400);
   }
 
-  const db = getDb();
-  const existing = db.prepare(`SELECT id FROM users WHERE username = ?`).get(username);
-  if (existing) {
-    return c.json({ error: '用户名已存在' }, 409);
+  try {
+    const newId = withTransaction((db) => {
+      const existing = db.prepare(`SELECT id FROM users WHERE username = ?`).get(username);
+      if (existing) {
+        return null;
+      }
+
+      const res = db
+        .prepare(
+          `INSERT INTO users (username, password_hash, role, credits, is_active) VALUES (?, ?, ?, ?, 1)`,
+        )
+        .run(username, hashPassword(password), role, credits);
+
+      const insertedId = Number(res.lastInsertRowid);
+      if (credits > 0) {
+        db.prepare(
+          `INSERT INTO credit_ledger (user_id, action_type, delta_credits, balance_after, remark) VALUES (?, 'admin_adjust', ?, ?, '管理员创建账号初始积分')`,
+        ).run(insertedId, credits, credits);
+      }
+      return insertedId;
+    });
+
+    if (newId === null) {
+      return c.json({ error: '用户名已存在' }, 409);
+    }
+
+    return c.json({ ok: true, id: newId });
+  } catch (err) {
+    if (err instanceof Error && /UNIQUE/i.test(err.message)) {
+      return c.json({ error: '用户名已存在' }, 409);
+    }
+    return c.json({ error: err instanceof Error ? err.message : '创建用户失败' }, 500);
   }
-
-  const res = db
-    .prepare(
-      `INSERT INTO users (username, password_hash, role, credits, is_active) VALUES (?, ?, ?, ?, 1)`,
-    )
-    .run(username, hashPassword(password), role, credits);
-
-  if (credits > 0) {
-    db.prepare(
-      `INSERT INTO credit_ledger (user_id, action_type, delta_credits, balance_after, remark) VALUES (?, 'admin_adjust', ?, ?, '管理员创建账号初始积分')`,
-    ).run(res.lastInsertRowid, credits, credits);
-  }
-
-  return c.json({ ok: true, id: Number(res.lastInsertRowid) });
 });
 
 adminRoutes.patch('/users/:id', async (c) => {
   const userId = Number(c.req.param('id'));
+  if (!Number.isInteger(userId) || userId <= 0) {
+    return c.json({ error: '无效的用户 ID' }, 400);
+  }
   const currentAdmin = c.get('user');
   const body = await c.req.json().catch(() => null);
-  const db = getDb();
-
-  if (body?.isActive !== undefined) {
-    if (userId === currentAdmin.id && !body.isActive) {
-      return c.json({ error: '不能禁用当前管理员自己' }, 400);
-    }
-    db.prepare(`UPDATE users SET is_active = ? WHERE id = ?`).run(body.isActive ? 1 : 0, userId);
+  if (!body || typeof body !== 'object') {
+    return c.json({ error: '无效请求参数' }, 400);
   }
-  if (typeof body?.newPassword === 'string' && body.newPassword.length >= 6) {
-    db.prepare(
-      `UPDATE users SET password_hash = ?, token_version = token_version + 1 WHERE id = ?`,
-    ).run(hashPassword(body.newPassword), userId);
+
+  if (body.isActive !== undefined && userId === currentAdmin.id && !body.isActive) {
+    return c.json({ error: '不能禁用当前管理员自己' }, 400);
+  }
+
+  const hasNewPassword = typeof body.newPassword === 'string' && body.newPassword.length > 0;
+  if (hasNewPassword && (body.newPassword.length < 6 || body.newPassword.length > 64)) {
+    return c.json({ error: '新密码长度需在 6~64 位之间' }, 400);
+  }
+
+  const found = withTransaction((db) => {
+    const existing = db.prepare(`SELECT id FROM users WHERE id = ?`).get(userId);
+    if (!existing) return false;
+
+    if (body.isActive !== undefined) {
+      db.prepare(`UPDATE users SET is_active = ? WHERE id = ?`).run(body.isActive ? 1 : 0, userId);
+    }
+    if (hasNewPassword) {
+      db.prepare(
+        `UPDATE users SET password_hash = ?, token_version = token_version + 1 WHERE id = ?`,
+      ).run(hashPassword(body.newPassword), userId);
+    }
+    return true;
+  });
+
+  if (!found) {
+    return c.json({ error: '用户不存在' }, 404);
   }
   return c.json({ ok: true });
 });
@@ -222,7 +258,20 @@ adminRoutes.put('/settings', async (c) => {
   if (!body || typeof body !== 'object') {
     return c.json({ error: '无效配置' }, 400);
   }
-  const updated = updateSystemSettings(body);
+
+  const nextPatch = { ...body } as Record<string, unknown>;
+  try {
+    if (typeof nextPatch.llmBaseUrl === 'string' && nextPatch.llmBaseUrl.trim()) {
+      nextPatch.llmBaseUrl = await validateOutboundLlmUrl(nextPatch.llmBaseUrl);
+    }
+    if (typeof nextPatch.planLlmBaseUrl === 'string' && nextPatch.planLlmBaseUrl.trim()) {
+      nextPatch.planLlmBaseUrl = await validateOutboundLlmUrl(nextPatch.planLlmBaseUrl);
+    }
+  } catch (err) {
+    return c.json({ error: err instanceof Error ? err.message : '无效的模型接口地址' }, 400);
+  }
+
+  const updated = updateSystemSettings(nextPatch);
   return c.json({
     settings: {
       ...updated,
@@ -259,9 +308,19 @@ adminRoutes.post('/test-llm', async (c) => {
     return c.json({ ok: false, error: '请先填写完整的 Base URL、API Key 和模型名称' }, 400);
   }
 
+  let validatedBaseUrl: string;
+  try {
+    validatedBaseUrl = await validateOutboundLlmUrl(baseUrl);
+  } catch (err) {
+    return c.json(
+      { ok: false, error: err instanceof Error ? err.message : '模型 Base URL 不合法' },
+      400,
+    );
+  }
+
   try {
     const doFetch = (withReasoningNone: boolean) =>
-      fetch(`${baseUrl}/chat/completions`, {
+      fetch(`${validatedBaseUrl}/chat/completions`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -274,6 +333,7 @@ adminRoutes.post('/test-llm', async (c) => {
           stream: true,
           ...(withReasoningNone ? { reasoning_effort: 'none' } : {}),
         }),
+        redirect: 'error',
         signal: AbortSignal.timeout(30000),
       });
 
@@ -509,13 +569,24 @@ adminRoutes.post('/list-models', async (c) => {
     return c.json({ ok: false, error: '请先填写 Base URL 和 API Key' }, 400);
   }
 
+  let validatedBaseUrl: string;
   try {
-    const res = await fetch(`${baseUrl}/models`, {
+    validatedBaseUrl = await validateOutboundLlmUrl(baseUrl);
+  } catch (err) {
+    return c.json(
+      { ok: false, error: err instanceof Error ? err.message : '模型 Base URL 不合法' },
+      400,
+    );
+  }
+
+  try {
+    const res = await fetch(`${validatedBaseUrl}/models`, {
       method: 'GET',
       headers: {
         Authorization: `Bearer ${apiKey}`,
         Accept: 'application/json',
       },
+      redirect: 'error',
       signal: AbortSignal.timeout(15000),
     });
 

@@ -98,6 +98,7 @@ export class LoginFailureGuard {
   private attempts = new Map<string, number[]>();
   private readonly windowMs: number;
   private readonly maxFailures: number;
+  private lastPrune = 0;
 
   constructor(windowMs = 10 * 60_000, maxFailures = 8) {
     this.windowMs = windowMs;
@@ -108,8 +109,23 @@ export class LoginFailureGuard {
     return `${ip}:${username.toLowerCase()}`;
   }
 
-  checkBlocked(ip: string, username: string): { blocked: boolean; retryAfterSec: number } {
-    const now = Date.now();
+  private prune(now: number) {
+    if (this.lastPrune === 0) {
+      this.lastPrune = now;
+      return;
+    }
+    if (now >= this.lastPrune && now - this.lastPrune < 60_000) return;
+    this.lastPrune = now;
+    const cutoff = now - this.windowMs;
+    for (const [key, list] of this.attempts.entries()) {
+      const kept = list.filter((t) => t > cutoff);
+      if (kept.length === 0) this.attempts.delete(key);
+      else this.attempts.set(key, kept);
+    }
+  }
+
+  checkBlocked(ip: string, username: string, now = Date.now()): { blocked: boolean; retryAfterSec: number } {
+    this.prune(now);
     const key = this.getKey(ip, username);
     const list = (this.attempts.get(key) ?? []).filter((t) => t > now - this.windowMs);
     if (list.length === 0) {
@@ -124,8 +140,8 @@ export class LoginFailureGuard {
     return { blocked: false, retryAfterSec: 0 };
   }
 
-  recordFailure(ip: string, username: string) {
-    const now = Date.now();
+  recordFailure(ip: string, username: string, now = Date.now()) {
+    this.prune(now);
     const key = this.getKey(ip, username);
     const list = (this.attempts.get(key) ?? []).filter((t) => t > now - this.windowMs);
     list.push(now);
@@ -134,5 +150,9 @@ export class LoginFailureGuard {
 
   clear(ip: string, username: string) {
     this.attempts.delete(this.getKey(ip, username));
+  }
+
+  get trackedCount(): number {
+    return this.attempts.size;
   }
 }

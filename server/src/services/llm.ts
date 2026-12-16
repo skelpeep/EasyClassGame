@@ -1,4 +1,5 @@
 import { resolveModelConfig } from './settings.js';
+import { validateOutboundLlmUrl } from './url-guard.js';
 
 export type MessageContentPart =
   | { type: 'text'; text: string }
@@ -154,7 +155,8 @@ export async function streamLLM(
   options: StreamOptions = {},
 ): Promise<LLMResult> {
   const cfg = ensureConfigured(options.target ?? 'main');
-  const { baseUrl, apiKey, model, tier } = cfg;
+  const { apiKey, model, tier } = cfg;
+  const baseUrl = await validateOutboundLlmUrl(cfg.baseUrl);
   const hasImages = messagesContainImages(messages);
   const timeoutMs = options.timeoutMs ?? 600000; // 10 minutes
   const maxRetries = 2;
@@ -201,6 +203,7 @@ export async function streamLLM(
           Authorization: `Bearer ${apiKey}`,
         },
         body: buildBody(true, true),
+        redirect: 'error',
         signal: buildFetchSignal(timeoutMs, options.signal),
       });
 
@@ -213,6 +216,7 @@ export async function streamLLM(
             Authorization: `Bearer ${apiKey}`,
           },
           body: buildBody(false, Boolean(currentReasoningEffort)),
+          redirect: 'error',
           signal: buildFetchSignal(timeoutMs, options.signal),
         });
       }
@@ -224,6 +228,7 @@ export async function streamLLM(
             Authorization: `Bearer ${apiKey}`,
           },
           body: buildBody(false, false),
+          redirect: 'error',
           signal: buildFetchSignal(timeoutMs, options.signal),
         });
       }

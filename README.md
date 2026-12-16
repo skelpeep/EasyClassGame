@@ -69,5 +69,5 @@ DOCKER_BUILDKIT=0 docker compose up -d --build
 ```
 
 - **轻量化运行**：常驻内存约 50~100MB，已配置 `384M` 内存上限保护，2C2G 服务器轻松共存多服务。
-- **每日自动热备**：配合 [deploy/backup-sqlite.sh](deploy/backup-sqlite.sh) 写入 `crontab`（如 `30 3 * * * /opt/teacher-gen/deploy/backup-sqlite.sh >> /opt/teacher-gen/backups/backup.log 2>&1`），在线 `VACUUM INTO` 压缩备份并保留最近 7 天。
-- **域名与 HTTPS 接入**：参考 [deploy/nginx-domain-https.conf](deploy/nginx-domain-https.conf) 配置反向代理（已处理 SSE 禁用缓冲与长超时）。将 Nginx 到应用的实际来源 IP 填入 `.env` 的 `TRUSTED_PROXY_IPS`，避免伪造转发头绕过登录限流；启用 HTTPS 后添加 `COOKIE_SECURE=true` 并重启容器。
+- **每日自动热备**：配合 [deploy/backup-sqlite.sh](deploy/backup-sqlite.sh) 写入 `crontab`（如 `30 3 * * * /opt/teacher-gen/deploy/backup-sqlite.sh >> /opt/teacher-gen/backups/backup.log 2>&1`），在线 `VACUUM INTO` 压缩备份并保留最近 7 天；默认自动按脚本所在目录定位 `data/` 与 `backups/`，也支持通过 `APP_DIR`、`DATA_DIR`、`BACKUP_DIR`、`CONTAINER_NAME`、`RETENTION_DAYS` 环境变量覆盖。
+- **域名与 HTTPS 接入**：参考 [deploy/nginx-domain-https.conf](deploy/nginx-domain-https.conf) 配置反向代理（已处理 SSE 禁用缓冲与长超时）。将 Nginx 到应用的实际来源 IP 填入 `.env` 的 `TRUSTED_PROXY_IPS`，避免伪造转发头绕过登录限流；启用 HTTPS 后添加 `COOKIE_SECURE=true` 并重启容器；若需连接内网自建大模型网关，请在 `.env` 中将对应主机名/IP 显式加入 `ALLOWED_LLM_HOSTS`。
