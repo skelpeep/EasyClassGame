@@ -1,4 +1,5 @@
 import type { CreditLedgerItem } from '@teacher-gen/shared';
+import { DatabaseSync } from 'node:sqlite';
 import { getDb, withTransaction } from '../db/index.js';
 import { findModelPricing } from './pricing.js';
 import { getSystemSettings, resolveModelConfig } from './settings.js';
@@ -105,7 +106,7 @@ export function calculateCreditsCost(
   ]);
 }
 
-export function deductCreditsForUsage(params: {
+export interface DeductCreditsParams {
   userId: number;
   gameId: string | null;
   actionType: 'generate' | 'chat_edit' | 'repair_free';
@@ -117,7 +118,12 @@ export function deductCreditsForUsage(params: {
   modelName?: string;
   segments?: UsageSegment[];
   remark: string;
-}): { creditsCost: number; officialYuan: number; balanceAfter: number } {
+}
+
+export function deductCreditsForUsageInTransaction(
+  db: DatabaseSync,
+  params: DeductCreditsParams,
+): { creditsCost: number; officialYuan: number; balanceAfter: number } {
   const cachedTokens = Math.max(0, params.cachedTokens ?? 0);
   const cacheWriteTokens = Math.max(0, params.cacheWriteTokens ?? 0);
   const reasoningTokens = Math.max(0, params.reasoningTokens ?? 0);
@@ -137,51 +143,55 @@ export function deductCreditsForUsage(params: {
 
   const creditsCost = params.actionType === 'repair_free' ? 0 : calc.credits;
 
-  return withTransaction((db) => {
-    const row = db
-      .prepare(`SELECT credits FROM users WHERE id = ?`)
-      .get(params.userId) as { credits: number } | undefined;
-    if (!row) {
-      throw new Error('用户不存在');
-    }
+  const row = db
+    .prepare(`SELECT credits FROM users WHERE id = ?`)
+    .get(params.userId) as { credits: number } | undefined;
+  if (!row) {
+    throw new Error('用户不存在');
+  }
 
-    const currentBalance = roundCredits(Number(row.credits));
-    const nextBalance = Math.max(0, roundCredits(currentBalance - creditsCost));
-    const actualDelta = roundCredits(nextBalance - currentBalance);
+  const currentBalance = roundCredits(Number(row.credits));
+  const nextBalance = Math.max(0, roundCredits(currentBalance - creditsCost));
+  const actualDelta = roundCredits(nextBalance - currentBalance);
 
-    if (actualDelta !== 0) {
-      db.prepare(`UPDATE users SET credits = ? WHERE id = ?`).run(nextBalance, params.userId);
-    }
+  if (actualDelta !== 0) {
+    db.prepare(`UPDATE users SET credits = ? WHERE id = ?`).run(nextBalance, params.userId);
+  }
 
-    db.prepare(
-      `INSERT INTO credit_ledger (
-         user_id, game_id, action_type, delta_credits, balance_after,
-         prompt_tokens, cached_tokens, cache_write_tokens, completion_tokens, reasoning_tokens,
-         model_name, official_yuan, remark
-       )
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    ).run(
-      params.userId,
-      params.gameId,
-      params.actionType,
-      actualDelta,
-      nextBalance,
-      params.promptTokens,
-      cachedTokens,
-      cacheWriteTokens,
-      params.completionTokens,
-      reasoningTokens,
-      modelName,
-      calc.officialYuan,
-      params.remark,
-    );
+  db.prepare(
+    `INSERT INTO credit_ledger (
+       user_id, game_id, action_type, delta_credits, balance_after,
+       prompt_tokens, cached_tokens, cache_write_tokens, completion_tokens, reasoning_tokens,
+       model_name, official_yuan, remark
+     )
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run(
+    params.userId,
+    params.gameId,
+    params.actionType,
+    actualDelta,
+    nextBalance,
+    params.promptTokens,
+    cachedTokens,
+    cacheWriteTokens,
+    params.completionTokens,
+    reasoningTokens,
+    modelName,
+    calc.officialYuan,
+    params.remark,
+  );
 
-    return {
-      creditsCost: Math.abs(actualDelta),
-      officialYuan: calc.officialYuan,
-      balanceAfter: nextBalance,
-    };
-  });
+  return {
+    creditsCost: Math.abs(actualDelta),
+    officialYuan: calc.officialYuan,
+    balanceAfter: nextBalance,
+  };
+}
+
+export function deductCreditsForUsage(
+  params: DeductCreditsParams,
+): { creditsCost: number; officialYuan: number; balanceAfter: number } {
+  return withTransaction((db) => deductCreditsForUsageInTransaction(db, params));
 }
 
 export function adminAdjustCredits(params: {

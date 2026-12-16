@@ -39,7 +39,7 @@
 > 环境要求：Node.js >= 22.13（推荐 Node 24，使用内置 `node:sqlite`，无需编译 C++ 扩展）。
 
 ```bash
-# 1. 复制环境变量配置（默认管理员 admin / admin123，生产环境请务必修改）
+# 1. 复制环境变量配置，并设置唯一的 JWT_SECRET（至少 32 字符）和 ADMIN_PASSWORD（至少 12 字符）
 cp .env.example .env
 
 # 2. 安装依赖并构建
@@ -51,7 +51,7 @@ npm run start
 ```
 
 打开浏览器访问 `http://localhost:3000`：
-1. 使用管理员账号登录，建议第一时间点击右上角账号钥匙图标修改默认密码；
+1. 使用 `.env` 中配置的管理员账号和密码登录；
 2. 进入 **管理后台 → 模型与计费设置**，选择预设填入 API Key，可按需配置 Stage 1 视觉/快模型与注册邀请码，点击「测试模型连通性」并保存；
 3. 回到 **创作工作台** 或 **游戏市场** 开始制作课堂小游戏。
 
@@ -62,6 +62,7 @@ npm run start
 ```bash
 # 1. 准备 .env（务必修改 JWT_SECRET、ADMIN_PASSWORD 及 HOST_PORT）
 cp .env.example .env
+# 编辑 .env，替换 JWT_SECRET 与 ADMIN_PASSWORD；不要使用示例占位值
 
 # 2. 构建并后台启动（SQLite 数据持久化在 ./data/app.db）
 DOCKER_BUILDKIT=0 docker compose up -d --build
@@ -69,4 +70,4 @@ DOCKER_BUILDKIT=0 docker compose up -d --build
 
 - **轻量化运行**：常驻内存约 50~100MB，已配置 `384M` 内存上限保护，2C2G 服务器轻松共存多服务。
 - **每日自动热备**：配合 [deploy/backup-sqlite.sh](deploy/backup-sqlite.sh) 写入 `crontab`（如 `30 3 * * * /opt/teacher-gen/deploy/backup-sqlite.sh >> /opt/teacher-gen/backups/backup.log 2>&1`），在线 `VACUUM INTO` 压缩备份并保留最近 7 天。
-- **域名与 HTTPS 接入**：参考 [deploy/nginx-domain-https.conf](deploy/nginx-domain-https.conf) 配置反向代理（已处理 SSE 禁用缓冲与长超时），启用 HTTPS 后在 `.env` 添加 `COOKIE_SECURE=true` 并重启容器即可。
+- **域名与 HTTPS 接入**：参考 [deploy/nginx-domain-https.conf](deploy/nginx-domain-https.conf) 配置反向代理（已处理 SSE 禁用缓冲与长超时）。将 Nginx 到应用的实际来源 IP 填入 `.env` 的 `TRUSTED_PROXY_IPS`，避免伪造转发头绕过登录限流；启用 HTTPS 后添加 `COOKIE_SECURE=true` 并重启容器。

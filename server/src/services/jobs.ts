@@ -7,7 +7,7 @@ import {
   type GenerationMode,
 } from '@teacher-gen/shared';
 import { getDb, withTransaction } from '../db/index.js';
-import { deductCreditsForUsage, type UsageSegment } from './credits.js';
+import { deductCreditsForUsageInTransaction, type UsageSegment } from './credits.js';
 import { validateGeneratedHtml } from './html-validator.js';
 import {
   callLLM,
@@ -572,21 +572,20 @@ async function runGenerationJob(
 
     const modelNameStr = [...modelsUsed].join(' + ');
     const modelNote = modelsUsed.size > 0 ? ` [${modelNameStr}]` : '';
-    const billing = deductCreditsForUsage({
-      userId: input.userId,
-      gameId: targetGameId,
-      actionType,
-      promptTokens: totalPromptTokens,
-      cachedTokens: totalCachedTokens,
-      cacheWriteTokens: totalCacheWriteTokens,
-      completionTokens: totalCompletionTokens,
-      reasoningTokens: totalReasoningTokens,
-      modelName: modelNameStr,
-      segments: usageSegments,
-      remark: `${isEdit ? '对话修改' : '生成游戏'}（${input.mode === 'fast' ? '快速' : '深度'}）${modelNote}：${title}`,
-    });
-
-    const saved = withTransaction((db) => {
+    const { saved, billing } = withTransaction((db) => {
+      const billing = deductCreditsForUsageInTransaction(db, {
+        userId: input.userId,
+        gameId: targetGameId,
+        actionType,
+        promptTokens: totalPromptTokens,
+        cachedTokens: totalCachedTokens,
+        cacheWriteTokens: totalCacheWriteTokens,
+        completionTokens: totalCompletionTokens,
+        reasoningTokens: totalReasoningTokens,
+        modelName: modelNameStr,
+        segments: usageSegments,
+        remark: `${isEdit ? '对话修改' : '生成游戏'}（${input.mode === 'fast' ? '快速' : '深度'}）${modelNote}：${title}`,
+      });
       const maxV = db
         .prepare(`SELECT COALESCE(MAX(version_num), 0) AS m FROM game_versions WHERE game_id = ?`)
         .get(targetGameId) as { m: number };
@@ -624,10 +623,13 @@ async function runGenerationJob(
       ).run(title, versionId, targetGameId);
 
       return {
-        gameId: targetGameId,
-        shortCode: session.shortCode,
-        versionId,
-        versionNum: nextVersionNum,
+        saved: {
+          gameId: targetGameId,
+          shortCode: session.shortCode,
+          versionId,
+          versionNum: nextVersionNum,
+        },
+        billing,
       };
     });
 

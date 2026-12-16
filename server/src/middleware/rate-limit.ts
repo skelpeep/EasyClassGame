@@ -1,21 +1,38 @@
 import type { Context, MiddlewareHandler } from 'hono';
+import { config } from '../config.js';
 
 interface BucketEntry {
   timestamps: number[];
 }
 
-export function getClientIp(c: Context): string {
-  const xff = c.req.header('x-forwarded-for');
-  if (xff) {
-    const first = xff.split(',')[0]?.trim();
-    if (first) return first;
-  }
-  const realIp = c.req.header('x-real-ip')?.trim();
-  if (realIp) return realIp;
+function normalizeIp(ip: string | undefined): string {
+  return (ip || '').trim().replace(/^::ffff:/i, '').toLowerCase();
+}
 
+export function resolveClientIp(
+  remoteAddress: string | undefined,
+  forwardedFor: string | undefined,
+  realIp: string | undefined,
+  trustedProxyIps: readonly string[] = config.trustedProxyIps,
+): string {
+  const peerIp = normalizeIp(remoteAddress);
+  const trustedPeers = new Set(trustedProxyIps.map(normalizeIp));
+  if (peerIp && trustedPeers.has(peerIp)) {
+    const forwardedIp = normalizeIp(forwardedFor?.split(',')[0]);
+    const realIpAddress = normalizeIp(realIp);
+    return forwardedIp || realIpAddress || peerIp;
+  }
+  return peerIp || 'unknown';
+}
+
+export function getClientIp(c: Context): string {
   const incoming = (c.env as { incoming?: { socket?: { remoteAddress?: string } } } | undefined)
     ?.incoming;
-  return incoming?.socket?.remoteAddress || 'unknown';
+  return resolveClientIp(
+    incoming?.socket?.remoteAddress,
+    c.req.header('x-forwarded-for'),
+    c.req.header('x-real-ip'),
+  );
 }
 
 /**
