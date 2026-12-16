@@ -26,6 +26,7 @@ import {
   type SystemSettings,
   type TemplateDemo,
 } from '@teacher-gen/shared';
+import { useAuth } from '../context/AuthContext';
 import { apiJson } from '../lib/api';
 import { Modal } from '../components/ui/Modal';
 import { useToast } from '../components/ui/Toast';
@@ -48,6 +49,7 @@ type AdminTab = 'stats' | 'users' | 'settings' | 'ledger' | 'demos';
 const DEMO_SUBJECTS = ['全部', '数学', '语文', '英语', '科学', '通用'] as const;
 
 export function AdminPage() {
+  const { user: currentUser } = useAuth();
   const toast = useToast();
   const [tab, setTab] = useState<AdminTab>('users');
   const [stats, setStats] = useState<AdminStats | null>(null);
@@ -606,17 +608,19 @@ export function AdminPage() {
                     </td>
                     <td className="px-5 py-3">
                       <div className="flex items-center justify-end gap-2">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setActionError(null);
-                          setResetTarget(u);
-                          setResetPassword('');
-                        }}
-                        className="btn btn-secondary btn-sm"
-                      >
-                        重置密码
-                      </button>
+                      {u.id !== currentUser?.id && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setActionError(null);
+                            setResetTarget(u);
+                            setResetPassword('');
+                          }}
+                          className="btn btn-secondary btn-sm"
+                        >
+                          重置密码
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => {

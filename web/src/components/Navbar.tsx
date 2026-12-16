@@ -57,12 +57,24 @@ export function Navbar({ path, navigate }: NavbarProps) {
   const accountMenuTriggerRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
-    if (user?.mustChangePassword) setShowChangePwd(true);
-  }, [user?.mustChangePassword]);
+    if (!user) {
+      setShowChangePwd(false);
+      setShowProfile(false);
+      setAccountMenuOpen(false);
+      return;
+    }
+    if (user.mustChangePassword) {
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmPassword('');
+      setPwdError(null);
+      setShowChangePwd(true);
+    }
+  }, [user, user?.mustChangePassword]);
   const isOnWorkbench = path === '/' || path.startsWith('/game/');
 
   useEffect(() => {
-    if (!user || isOnWorkbench) {
+    if (!user || user.mustChangePassword || isOnWorkbench) {
       setBgJob(null);
       return;
     }
@@ -134,9 +146,14 @@ export function Navbar({ path, navigate }: NavbarProps) {
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
     setProfileError(null);
+    const trimmedName = profileName.trim();
+    if (!trimmedName || trimmedName.length > 40) {
+      setProfileError('显示名称需为 1~40 个字符');
+      return;
+    }
     setSavingProfile(true);
     try {
-      await updateProfile(profileName.trim(), profileSubject);
+      await updateProfile(trimmedName, profileSubject);
       toast('个人资料已保存');
       setShowProfile(false);
     } catch (err) {
@@ -438,10 +455,10 @@ export function Navbar({ path, navigate }: NavbarProps) {
         </Modal>
       )}
 
-      {showProfile && (
+      {user && showProfile && (
         <Modal
           title="个人资料"
-          description={`登录用户名：${user?.username ?? ''}（不可修改）`}
+          description={`登录用户名：${user.username}（不可修改）`}
           onClose={() => !savingProfile && setShowProfile(false)}
           size="sm"
           dismissible={!savingProfile}
@@ -487,13 +504,13 @@ export function Navbar({ path, navigate }: NavbarProps) {
         </Modal>
       )}
 
-      {showChangePwd && (
+      {user && showChangePwd && (
         <Modal
-          title={user?.mustChangePassword ? '请先设置新密码' : '修改登录密码'}
-          description={user?.mustChangePassword ? '管理员为你重置了密码。为了保护账号，请先设置自己的新密码再继续使用。' : `账号：${user?.displayName ?? ''}（${user?.username ?? ''}）`}
-          onClose={() => setShowChangePwd(false)}
+          title={user.mustChangePassword ? '请先设置新密码' : '修改登录密码'}
+          description={user.mustChangePassword ? '当前账号使用管理员设置的临时密码。为了保护账号安全，请先设置自己的新密码再继续使用。' : `账号：${user.displayName}（${user.username}）`}
+          onClose={() => !user.mustChangePassword && setShowChangePwd(false)}
           size="sm"
-          dismissible={!changingPwd && !user?.mustChangePassword}
+          dismissible={!changingPwd && !user.mustChangePassword}
         >
           <form onSubmit={(e) => void handleChangePwd(e)} className="space-y-4 p-5">
             <div>
@@ -549,7 +566,20 @@ export function Navbar({ path, navigate }: NavbarProps) {
               </div>
             )}
             <div className="flex justify-end gap-2 pt-1">
-              {!user?.mustChangePassword && (
+              {user.mustChangePassword ? (
+                <button
+                  type="button"
+                  disabled={changingPwd}
+                  onClick={async () => {
+                    setShowChangePwd(false);
+                    await logout();
+                    navigate('/login');
+                  }}
+                  className="btn btn-secondary"
+                >
+                  退出登录
+                </button>
+              ) : (
                 <button
                   type="button"
                   disabled={changingPwd}
@@ -560,7 +590,7 @@ export function Navbar({ path, navigate }: NavbarProps) {
                 </button>
               )}
               <button type="submit" disabled={changingPwd} className="btn btn-primary">
-                {changingPwd ? '保存中…' : user?.mustChangePassword ? '设置并继续' : '确认修改'}
+                {changingPwd ? '保存中…' : user.mustChangePassword ? '设置并继续' : '确认修改'}
               </button>
             </div>
           </form>

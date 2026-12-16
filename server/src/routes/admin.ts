@@ -162,6 +162,9 @@ adminRoutes.patch('/users/:id', async (c) => {
   }
 
   const hasNewPassword = typeof body.newPassword === 'string' && body.newPassword.length > 0;
+  if (hasNewPassword && userId === currentAdmin.id) {
+    return c.json({ error: '不能在用户列表重置当前管理员自己的密码，请使用右上角「修改密码」' }, 400);
+  }
   if (hasNewPassword && (body.newPassword.length < 6 || body.newPassword.length > 64)) {
     return c.json({ error: '新密码长度需在 6~64 位之间' }, 400);
   }

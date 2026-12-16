@@ -56,6 +56,18 @@ function AppRoutes() {
     );
   }
 
+  if (user.mustChangePassword) {
+    return (
+      <div className="min-h-screen">
+        <Navbar path={path} navigate={navigate} />
+        <main className="mx-auto flex max-w-md flex-col items-center justify-center px-6 py-20 text-center text-sm text-muted">
+          <BrandMark className="mb-3 h-10 w-10" />
+          请先在弹窗中设置您的新密码，完成后将自动进入工作台。
+        </main>
+      </div>
+    );
+  }
+
   const gameMatch = path.match(/^\/game\/([^/]+)$/);
 
   return (

@@ -193,9 +193,9 @@ export function getDb(): DatabaseSync {
     const hash = hashPassword(config.adminPassword);
     const res = db
       .prepare(
-        `INSERT OR IGNORE INTO users (username, password_hash, role, credits, is_active) VALUES (?, ?, 'admin', 99999, 1)`,
+        `INSERT OR IGNORE INTO users (username, display_name, password_hash, role, credits, is_active) VALUES (?, ?, ?, 'admin', 99999, 1)`,
       )
-      .run(config.adminUsername, hash);
+      .run(config.adminUsername, config.adminUsername, hash);
     if (res.changes > 0) {
       db.prepare(
         `INSERT INTO credit_ledger (user_id, action_type, delta_credits, balance_after, remark) VALUES (?, 'register_bonus', 99999, 99999, '初始管理员账户')`,

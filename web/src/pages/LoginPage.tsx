@@ -127,10 +127,10 @@ export function LoginPage({ navigate }: LoginPageProps) {
               <input
                 id="login-username"
                 required
-                minLength={2}
-                maxLength={24}
+                minLength={mode === 'register' ? 2 : undefined}
+                maxLength={mode === 'register' ? 24 : undefined}
                 pattern={mode === 'register' ? '[A-Za-z0-9_一-龥]{2,24}' : undefined}
-                title="2~24 位中英文、数字或下划线"
+                title={mode === 'register' ? '2~24 位中英文、数字或下划线' : undefined}
                 autoComplete="username"
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
