@@ -2,8 +2,10 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   Clock,
   ExternalLink,
+  Filter,
   Play,
   Search,
+  X,
   Settings2,
   Sparkles,
   Users,
@@ -14,6 +16,7 @@ import { useAuth } from '../context/AuthContext';
 import { apiJson } from '../lib/api';
 
 const SUBJECTS = ['全部', '数学', '语文', '英语', '科学', '通用'] as const;
+const PLAY_MODE_LABELS: Record<string, string> = { '全部玩法': '全部玩法', single: '个人挑战', 'dual-pk': '双人 PK', class: '全班互动', demo: '互动演示' };
 
 const SUBJECT_BADGE: Record<string, string> = {
   数学: 'bg-brand-soft text-brand',
@@ -42,6 +45,8 @@ export function MarketPage({ onUseTemplate, navigate }: MarketPageProps) {
     (userSubject || '全部') as (typeof SUBJECTS)[number],
   );
   const [query, setQuery] = useState('');
+  const [grade, setGrade] = useState('全部年级');
+  const [playMode, setPlayMode] = useState('全部玩法');
   const [onlyPlayable, setOnlyPlayable] = useState(false);
   const [demos, setDemos] = useState<Record<string, TemplateDemo>>({});
   const [previewTarget, setPreviewTarget] = useState<{
@@ -76,11 +81,15 @@ export function MarketPage({ onUseTemplate, navigate }: MarketPageProps) {
     const q = query.trim().toLowerCase();
     const list = GAME_TEMPLATES.filter((t) => {
       if (subject !== '全部' && t.subject !== subject) return false;
+      if (grade !== '全部年级' && t.grade !== grade && t.grade !== '全年级') return false;
+      if (playMode !== '全部玩法' && t.playMode !== playMode) return false;
       if (onlyPlayable && !demos[t.id]) return false;
       if (!q) return true;
       return (
+        t.id.toLowerCase().includes(q) ||
         t.name.toLowerCase().includes(q) ||
         t.tagline.toLowerCase().includes(q) ||
+        t.defaultPrompt.toLowerCase().includes(q) ||
         t.subject.toLowerCase().includes(q) ||
         t.grade.toLowerCase().includes(q) ||
         t.highlights.some((h) => h.toLowerCase().includes(q))
@@ -88,7 +97,26 @@ export function MarketPage({ onUseTemplate, navigate }: MarketPageProps) {
     });
     // Sort templates with playable demos first while keeping relative order
     return [...list].sort((a, b) => Number(Boolean(demos[b.id])) - Number(Boolean(demos[a.id])));
-  }, [subject, query, onlyPlayable, demos]);
+  }, [subject, query, grade, playMode, onlyPlayable, demos]);
+
+  const gradeOptions = useMemo(
+    () => ['全部年级', ...Array.from(new Set(GAME_TEMPLATES.map((t) => t.grade))).sort((a, b) => a.localeCompare(b, 'zh-CN'))],
+    [],
+  );
+  const playModeOptions = useMemo(() => ['全部玩法', 'single', 'dual-pk', 'class', 'demo'], []);
+  const hasFilters =
+    Boolean(query.trim()) ||
+    subject !== '全部' ||
+    grade !== '全部年级' ||
+    playMode !== '全部玩法' ||
+    onlyPlayable;
+  const clearFilters = () => {
+    setQuery('');
+    setSubject('全部');
+    setGrade('全部年级');
+    setPlayMode('全部玩法');
+    setOnlyPlayable(false);
+  };
 
   const openModal = (tpl: GameTemplate) => {
     setActiveTemplate(tpl);
@@ -109,12 +137,13 @@ export function MarketPage({ onUseTemplate, navigate }: MarketPageProps) {
 
   return (
     <div className="mx-auto max-w-6xl px-4 py-6">
-      <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
-        <div>
+      <div className="mb-5 flex flex-wrap items-end justify-between gap-4 border-b border-line pb-5">
+        <div className="max-w-2xl">
+          <div className="mb-1 text-xs font-semibold tracking-wide text-brand">备课灵感 · 一键变成可玩的课堂活动</div>
           <h1 className="font-kai text-3xl text-board">课堂游戏市场</h1>
           <p className="mt-1.5 text-sm text-muted">
-            精选 {GAME_TEMPLATES.length} 套小学电子白板互动玩法模板（数学/语文/英语/通用各 10 套，科学 5 套）
-            {userSubject ? ` · 已按你的任教学科「${userSubject}」优先匹配` : ''}
+            从 {GAME_TEMPLATES.length} 套玩法中挑选，也可以先试玩示范样板，再替换成本节课的知识点
+            {userSubject ? ` · 已按任教学科「${userSubject}」筛选` : ''}
           </p>
         </div>
 
@@ -124,9 +153,19 @@ export function MarketPage({ onUseTemplate, navigate }: MarketPageProps) {
             <input
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="搜索玩法、学科或年级..."
-              className="input pl-9"
+              placeholder="搜索玩法、知识点或年级..."
+              className="input pl-9 pr-9"
             />
+            {query && (
+              <button
+                type="button"
+                aria-label="清空搜索"
+                onClick={() => setQuery('')}
+                className="absolute top-1/2 right-2 -translate-y-1/2 rounded p-1 text-faint hover:bg-paper hover:text-ink"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            )}
           </div>
           {user?.role === 'admin' && navigate && (
             <button
@@ -143,7 +182,7 @@ export function MarketPage({ onUseTemplate, navigate }: MarketPageProps) {
       </div>
 
       {/* Subject filter pills */}
-      <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+      <section aria-label="按学科筛选" className="mb-3 flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
           {SUBJECTS.map((s) => {
             const active = subject === s;
@@ -156,7 +195,8 @@ export function MarketPage({ onUseTemplate, navigate }: MarketPageProps) {
                 key={s}
                 type="button"
                 onClick={() => setSubject(s)}
-                className={`inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-sm font-semibold transition-colors ${
+                aria-pressed={active}
+                className={`inline-flex min-h-10 items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-sm font-semibold transition-colors ${
                   active
                     ? 'border-brand bg-brand text-white'
                     : 'border-line bg-white text-muted hover:border-line-strong hover:text-ink'
@@ -184,11 +224,43 @@ export function MarketPage({ onUseTemplate, navigate }: MarketPageProps) {
             <span>仅看可试玩样板 ({demoCount})</span>
           </button>
         )}
+      </section>
+
+      <div className="mb-5 flex flex-wrap items-center gap-2 border-y border-line py-3">
+        <span className="inline-flex items-center gap-1.5 pr-1 text-xs font-semibold text-muted">
+          <Filter className="h-3.5 w-3.5" />筛选
+        </span>
+        <label className="sr-only" htmlFor="market-grade">年级</label>
+        <select
+          id="market-grade"
+          value={grade}
+          onChange={(e) => setGrade(e.target.value)}
+          className="input h-9 w-auto min-w-32 py-1.5 text-xs"
+        >
+          {gradeOptions.map((g) => <option key={g}>{g}</option>)}
+        </select>
+        <label className="sr-only" htmlFor="market-mode">玩法类型</label>
+        <select
+          id="market-mode"
+          value={playMode}
+          onChange={(e) => setPlayMode(e.target.value)}
+          className="input h-9 w-auto min-w-32 py-1.5 text-xs"
+        >
+          {playModeOptions.map((m) => <option key={m} value={m}>{PLAY_MODE_LABELS[m] ?? m}</option>)}
+        </select>
+        <span className="ml-auto text-xs tabular-nums text-muted" aria-live="polite">
+          显示 <strong className="text-ink">{filtered.length}</strong> / {GAME_TEMPLATES.length} 套
+        </span>
+        {hasFilters && (
+          <button type="button" onClick={clearFilters} className="rounded px-2 py-1 text-xs font-medium text-brand hover:bg-brand-soft">
+            清除筛选
+          </button>
+        )}
       </div>
 
       {filtered.length === 0 ? (
         <div className="panel py-16 text-center text-sm text-muted">
-          没有找到匹配的模板，试试切换其他学科或清空搜索词
+          没有找到匹配的模板，试试调整筛选条件或清除筛选
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -197,14 +269,14 @@ export function MarketPage({ onUseTemplate, navigate }: MarketPageProps) {
             return (
               <article
                 key={tpl.id}
-                className="panel flex flex-col overflow-hidden transition-shadow hover:shadow-md"
+                className="panel flex flex-col overflow-hidden transition-colors hover:border-line-strong"
               >
                 {/* Visual cover banner */}
                 <div
-                  className={`relative flex items-center justify-between border-b border-line bg-gradient-to-br px-5 py-4 ${tpl.accentBg}`}
+                  className={`relative flex items-center justify-between border-b border-line px-5 py-4 ${tpl.accentBg}`}
                 >
                   <div className="flex items-center gap-3">
-                    <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-white/90 text-2xl shadow-xs">
+                    <div className="flex h-12 w-12 items-center justify-center rounded-xl border border-white/70 bg-white/80 text-2xl">
                       {tpl.emoji}
                     </div>
                     <div>
@@ -224,12 +296,12 @@ export function MarketPage({ onUseTemplate, navigate }: MarketPageProps) {
                           </span>
                         )}
                       </div>
-                      <h2 className="mt-1 text-base font-bold text-ink">{tpl.name}</h2>
+                      <h2 className="mt-1 text-base font-bold leading-snug text-ink">{tpl.name}</h2>
                     </div>
                   </div>
                 </div>
 
-                <div className="flex flex-1 flex-col p-5">
+                <div className="flex flex-1 flex-col p-4 sm:p-5">
                   <p className="text-[13px] leading-relaxed text-muted">{tpl.tagline}</p>
 
                   <div className="mt-3.5 flex flex-wrap gap-1.5">
