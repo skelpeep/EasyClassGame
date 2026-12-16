@@ -1,0 +1,20 @@
+{
+  "name": "teacher-game-workbench",
+  "version": "1.0.0",
+  "private": true,
+  "workspaces": [
+    "shared",
+    "server",
+    "web"
+  ],
+  "scripts": {
+    "dev:server": "npm --workspace=server run dev",
+    "dev:web": "npm --workspace=web run dev",
+    "build:shared": "npm --workspace=shared run build",
+    "build:web": "npm --workspace=web run build",
+    "build:server": "npm --workspace=server run build",
+    "build": "npm run build:shared && npm run build:web && npm run build:server",
+    "start": "npm --workspace=server run start",
+    "eval": "node eval/run-eval.mjs"
+  }
+}

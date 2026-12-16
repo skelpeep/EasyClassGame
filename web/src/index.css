@@ -1,0 +1,169 @@
+@import "tailwindcss";
+
+/*
+ * 设计变量：取自小学教室
+ * paper  作业本纸面（底色）      board  黑板（预览区、深色面）
+ * brand  黑板绿（主按钮、链接）  chalk  粉笔黄（积分、黑板上的主操作）
+ * redink 批改红（错误、删除）
+ */
+@theme {
+  --color-paper: #f3f5ef;
+  --color-line: #dce3db;
+  --color-line-strong: #c5cfc6;
+  --color-ink: #1f2a25;
+  --color-muted: #5f6e66;
+  --color-faint: #8a968f;
+
+  --color-board: #1f3d35;
+  --color-board-deep: #173029;
+  --color-board-line: #2f5248;
+  --color-board-text: #d9e6df;
+
+  --color-brand: #2d6a55;
+  --color-brand-hover: #245746;
+  --color-brand-soft: #e4efe9;
+
+  --color-chalk: #f2c14e;
+  --color-chalk-hover: #e8b235;
+  --color-chalk-soft: #fcf1d4;
+  --color-chalk-ink: #7a5a10;
+
+  --color-redink: #c2412d;
+  --color-redink-soft: #fbe9e5;
+
+  --font-sans: system-ui, -apple-system, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+  --font-kai: "Kaiti SC", "STKaiti", "KaiTi", "楷体", "AR PL UKai CN", "Noto Serif CJK SC", serif;
+
+  --animate-pop: pop 160ms ease-out;
+  --animate-slide-in: slide-in 200ms ease-out;
+  --animate-toast: toast-in 200ms ease-out;
+
+  @keyframes pop {
+    from { opacity: 0; transform: translateY(6px) scale(0.98); }
+    to { opacity: 1; transform: none; }
+  }
+  @keyframes slide-in {
+    from { transform: translateX(24px); opacity: 0; }
+    to { transform: none; opacity: 1; }
+  }
+  @keyframes toast-in {
+    from { opacity: 0; transform: translateY(-8px); }
+    to { opacity: 1; transform: none; }
+  }
+}
+
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+  body {
+    background-color: var(--color-paper);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-brand);
+    outline-offset: 2px;
+  }
+  .on-board :focus-visible {
+    outline-color: var(--color-chalk);
+  }
+  button:not(:disabled),
+  [role="button"]:not(:disabled) {
+    cursor: pointer;
+  }
+}
+
+@layer components {
+  .btn {
+    @apply inline-flex items-center justify-center gap-1.5 rounded-[10px] px-3.5 py-2 text-sm font-semibold whitespace-nowrap transition-colors disabled:cursor-not-allowed disabled:opacity-50;
+  }
+  .btn-sm {
+    @apply px-2.5 py-1.5 text-[13px];
+  }
+  .btn-lg {
+    @apply px-5 py-3 text-base;
+  }
+  .btn-primary {
+    @apply bg-brand text-white hover:bg-brand-hover;
+  }
+  .btn-secondary {
+    @apply border border-line-strong bg-white text-ink hover:bg-paper;
+  }
+  .btn-ghost {
+    @apply text-muted hover:bg-black/5 hover:text-ink;
+  }
+  .btn-danger {
+    @apply bg-redink text-white hover:bg-redink/90;
+  }
+  .btn-chalk {
+    @apply bg-chalk text-board-deep hover:bg-chalk-hover;
+  }
+  .btn-board {
+    @apply text-board-text hover:bg-white/10 hover:text-white;
+  }
+
+  .field-label {
+    @apply mb-1.5 block text-[13px] font-semibold text-muted;
+  }
+  .input {
+    @apply w-full rounded-[10px] border border-line-strong bg-white px-3 py-2 text-sm text-ink placeholder:text-faint transition-colors focus:border-brand focus:ring-2 focus:ring-brand/15 focus:outline-none;
+  }
+
+  .panel {
+    @apply rounded-2xl border border-line bg-white;
+  }
+
+  /* 田字格：课堂码数字格 */
+  .tzg {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    aspect-ratio: 1;
+    border: 2px solid color-mix(in srgb, var(--color-redink) 70%, transparent);
+    background: #fff;
+    font-variant-numeric: tabular-nums;
+    font-weight: 700;
+    color: var(--color-ink);
+  }
+  .tzg::before,
+  .tzg::after {
+    content: "";
+    position: absolute;
+    pointer-events: none;
+  }
+  .tzg::before {
+    left: 0;
+    right: 0;
+    top: 50%;
+    border-top: 1px dashed color-mix(in srgb, var(--color-redink) 45%, transparent);
+  }
+  .tzg::after {
+    top: 0;
+    bottom: 0;
+    left: 50%;
+    border-left: 1px dashed color-mix(in srgb, var(--color-redink) 45%, transparent);
+  }
+  .tzg > span {
+    position: relative;
+    z-index: 1;
+  }
+
+  /* 黑板表面 */
+  .board-surface {
+    background-color: var(--color-board);
+    background-image: radial-gradient(120% 80% at 30% 0%, rgb(255 255 255 / 0.05), transparent 60%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

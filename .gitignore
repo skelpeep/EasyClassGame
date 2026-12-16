@@ -1,0 +1,14 @@
+node_modules/
+dist/
+data/
+.env
+*.db
+*.db-shm
+*.db-wal
+.DS_Store
+eval/reports/
+
+# Local UI snapshots and TypeScript build cache
+_ui_backup/
+*.tsbuildinfo
+
