@@ -17,6 +17,143 @@ export interface GameTemplate {
   blueprint: string;
 }
 
+
+
+interface ExpandedTemplateSeed {
+  id: string; name: string; grade: string; focus: string; tagline: string; activity: string;
+}
+
+const SUBJECT_ACCENTS: Record<TemplateSubject, string> = {
+  数学: 'from-[#e4efe9] to-[#fcf1d4]', 语文: 'from-[#fbe9e5] to-[#fcf1d4]', 英语: 'from-[#e6edf7] to-[#e4efe9]', 科学: 'from-[#e6edf7] to-[#fcf1d4]', 通用: 'from-[#fcf1d4] to-[#e4efe9]',
+};
+const TEMPLATE_EMOJIS: Record<TemplateSubject, string[]> = {
+  数学: ['🧮','🚂','📐','🧩','🎯','🛒'], 语文: ['✍️','📚','🎭','🔎','🪶','🧩'], 英语: ['🔤','🎧','🗺️','🎤','🧩','🎯'], 科学: ['🔬','🌱','🌍','💡','🧲','🌦️'], 通用: ['🎲','🎯','🗺️','🧩','🎡','🏆'],
+};
+const TEMPLATE_MODES: Array<{ playMode: GameTemplate['playMode']; label: string }> = [
+  { playMode: 'single', label: '个人触控挑战' }, { playMode: 'class', label: '全班互动任务' }, { playMode: 'demo', label: '可视化互动演示' },
+  { playMode: 'single', label: '知识闯关练习' }, { playMode: 'class', label: '小组合作挑战' },
+];
+function buildExpandedTemplates(subject: TemplateSubject, seeds: ExpandedTemplateSeed[]): GameTemplate[] {
+  return seeds.map((seed, index) => {
+    const mode = TEMPLATE_MODES[index % TEMPLATE_MODES.length];
+    const activity = seed.activity.endsWith('。') ? seed.activity : seed.activity + '。';
+    return {
+      id: seed.id, name: seed.name, tagline: seed.tagline, emoji: TEMPLATE_EMOJIS[subject][index % TEMPLATE_EMOJIS[subject].length], subject,
+      grade: seed.grade, playMode: mode.playMode, playModeLabel: mode.label,
+      duration: activity.includes('自由探究') || activity.includes('实验') ? '5~8 分钟' : mode.playMode === 'single' ? '3~5 分钟' : '4~6 分钟',
+      highlights: [seed.focus, mode.label, '题库可替换'], accentBg: SUBJECT_ACCENTS[subject],
+      defaultPrompt: '面向' + seed.grade + subject + '，围绕“' + seed.focus + '”设计《' + seed.name + '》。' + seed.tagline + '玩法细节：' + activity + '教师可在题目数据中替换成本节课内容，设计8轮由易到难的挑战；适配电子白板触控，文字和操作区域要清晰。',
+      blueprint: '【模板结构：' + seed.name + '】' + activity + '每轮聚焦“' + seed.focus + '”，答案必须由本地题库数据确定，禁止随机生成题目与答案造成不一致。使用大号触屏控件，并给拖动操作提供点击备用方式；题目集中存入GAME_DATA供教师改题。答对播放轻量反馈并调用WB.sfx.correct()；答错指出关键线索、展示可理解的解题过程并调用WB.recordMistake()；结尾显示完成数和错题复盘，调用WB.showSummary()。',
+    };
+  });
+}
+
+const EXPANDED_TEMPLATE_SEEDS: Record<TemplateSubject, ExpandedTemplateSeed[]> = {
+  数学: [
+    { id: 'math-place-value-museum', name: '数位博物馆', grade: '二年级', focus: '百位、十位、个位与数字组成', tagline: '把数字拆成积木，在数位展柜中拼出目标数', activity: '目标数字显示在展柜上方，学生把数字卡拖入百、十、个槽位，再用积木数量核对；错时展示展开式。' },
+    { id: 'math-multiplication-garden', name: '乘法阵列花园', grade: '三年级', focus: '乘法意义、几个几与乘法口诀', tagline: '种植点阵花圃，用行数和每行数量理解乘法', activity: '选择行数和每行花朵数生成方格点阵，再把点阵总数与乘法算式配对；错时圈出重复加数。' },
+    { id: 'math-division-sharing-factory', name: '平均分装工厂', grade: '二年级', focus: '平均分、包含除与余数意义', tagline: '把货物平均装箱，操作理解不同除法情境', activity: '逐个拖动物品放入相同大小的箱子，轮换“平均分成几份”和“每份装几个”任务；余数物品单独展示。' },
+    { id: 'math-equivalent-fraction-bridge', name: '分数等值桥', grade: '五年级', focus: '约分、通分与等值分数', tagline: '用数轴和分割条连接等值分数', activity: '为数轴两端放置目标分数，将不同分割条拖到相同位置，并选择分子分母同乘或同除的数；连对后桥面接通。' },
+    { id: 'math-decimal-place-value-lab', name: '小数位值实验室', grade: '四年级', focus: '小数意义、数位与大小比较', tagline: '移动十分之一和百分之一方块，观察小数位值变化', activity: '拖动整体、十分之一和百分之一方块填充位值表，组成目标小数后再在数轴定位；比较时显示数位对齐依据。' },
+    { id: 'math-unit-conversion-train', name: '单位换算列车', grade: '三年级', focus: '长度、质量、时间单位与进率', tagline: '把换算后的数量卡接到对应单位车厢', activity: '车头显示目标单位，学生先判断换算方向再接入数量卡；反馈展示乘除进率，题目清楚区分长度、质量和时间。' },
+    { id: 'math-angle-measure-station', name: '角度测量站', grade: '四年级', focus: '量角器读数与锐角直角钝角', tagline: '旋转量角器练习中心对齐、读数和角分类', activity: '拖动量角器中心与基准边对齐后点击刻度读数，再旋转活动边核验；设置内外圈易混读数的纠错提示。' },
+    { id: 'math-symmetry-mirror', name: '轴对称镜面修复', grade: '三年级', focus: '轴对称图形与对应点位置', tagline: '沿对称轴补齐图案，观察对应点距离', activity: '在方格纸上点击或拖动镜像方格补全图形，提交后逐格验证对称轴两侧对应点距离相同。' },
+    { id: 'math-data-chart-detective', name: '统计图侦探所', grade: '三年级', focus: '读取统计图、比较数量与求差', tagline: '从条形统计图寻找最多、最少和相差数量的证据', activity: '先点击图表中的证据柱，再回答“多多少”“合计多少”；刻度、单位与数据标签必须一致，教师可替换数据。' },
+    { id: 'math-probability-jar', name: '概率摸球实验室', grade: '五年级', focus: '可能性大小与简单概率', tagline: '调整不同颜色球的数量，比较摸到各色球的可能性', activity: '先预测再抽取并记录频次，可改变球数重做实验；反馈区分“可能性更大”和“必然发生”，不把短期随机结果当规律。' },
+    { id: 'math-volume-box-builder', name: '体积装箱挑战', grade: '五年级', focus: '长方体体积与单位立方体计数', tagline: '用小立方体填盒子，从层、行、列理解体积', activity: '在透明长方体中逐层放置单位立方体，标出长宽高，再将堆叠数与长×宽×高算式对应；尺寸控制在可数范围。' },
+    { id: 'math-estimation-market', name: '估算购物研究所', grade: '三年级', focus: '整数估算、舍入与结果合理性', tagline: '先判断结果范围，再精算并检查答案是否合理', activity: '先把估算值放入数轴区间，再选择精确答案；反馈并列显示估算值、准确值和差值，说明估算用于检查。' },
+    { id: 'math-coordinate-treasure-grid', name: '坐标寻宝方格', grade: '五年级', focus: '平面方格位置与有序数对', tagline: '根据行列坐标移动棋子找到宝箱', activity: '地图显示横纵坐标轴与刻度，学生先选横坐标再选纵坐标移动棋子；宝箱开启时复述坐标，避免次序混淆。' },
+    { id: 'math-factor-multiple-lighthouse', name: '因数倍数灯塔', grade: '五年级', focus: '因数、倍数与整除关系', tagline: '点亮数字灯窗，分清一个数的因数和倍数', activity: '把数字拖入“目标数的因数”或“目标数的倍数”灯窗，反馈逐个验证整除关系并提示1与自身的特殊位置。' },
+    { id: 'math-long-division-elevator', name: '竖式除法电梯', grade: '四年级', focus: '除法竖式的试商、乘、减与落位', tagline: '逐层完成竖式步骤，让除法过程可见', activity: '电梯楼层依次对应试商、相乘、相减和落下下一位，学生每步选对后上升；商的位置与被除数数位严格对齐。' },
+    { id: 'math-remainder-team-sort', name: '余数分队派送', grade: '三年级', focus: '有余数除法及情境解释', tagline: '平均分配物品，判断余数代表剩余还是还要一组', activity: '把物品分到指定队伍，再处理余数；切换“每人分几个”和“需要几辆车”等情境，引导判断余数是否进一。' },
+    { id: 'math-number-pattern-beat', name: '数字规律节拍器', grade: '二年级', focus: '加减变化、重复周期与数列规律', tagline: '观察数字节拍，为缺失数字补上下一拍', activity: '按固定节拍展示数列，学生选择缺失项并可回放；每条规律需能唯一确定，答错后显示相邻项变化量。' },
+    { id: 'math-shape-transform-studio', name: '图形变换工作室', grade: '五年级', focus: '图形平移、旋转与对应点', tagline: '拖动图形平移或旋转，观察形状大小不变', activity: '按给定方向和格数平移图形，或围绕指定中心旋转90度；用顶点标记跟踪位置，叠加原图核验对应点。' },
+  ],
+  语文: [
+    { id: 'cn-pinyin-tone-carousel', name: '声调旋转木马', grade: '一年级', focus: '拼音四声与常见音节辨读', tagline: '转动声调卡匹配读音，感受四声变化', activity: '展示同一音节四声卡片与词语，学生听读或选择声调；音频不可用时保留拼音文字和教师朗读入口。' },
+    { id: 'cn-radical-family-tree', name: '偏旁家族树', grade: '二年级', focus: '常见偏旁部首和形旁线索', tagline: '给偏旁找到同族汉字，观察偏旁与字义关系', activity: '树干展示一个偏旁，学生把熟字拖到对应树枝；每题使用语义联系明确的常见字，反馈指出偏旁线索。' },
+    { id: 'cn-word-structure-workshop', name: '汉字结构拼装台', grade: '二年级', focus: '独体、左右、上下和包围结构', tagline: '移动部件拼出汉字并观察结构位置', activity: '从部件盘选偏旁与部件，放入左右、上下或包围结构框组字；仅从预设字库出题，并附常见组词。' },
+    { id: 'cn-homophone-context-market', name: '同音字语境小铺', grade: '三年级', focus: '常见同音字在语境中的辨析', tagline: '把正确汉字放进句子货架，靠上下文分辨同音字', activity: '显示含空缺的短句和同音字选项，学生拖字入句后朗读整句；反馈解释上下文搭配而非仅凭读音判断。' },
+    { id: 'cn-word-meaning-gradient', name: '词语意思温度计', grade: '四年级', focus: '近义词语义范围、感情色彩和程度', tagline: '将近义词按语气轻重放到刻度上', activity: '把近义词卡从轻到重排序，再为句子挑选最合适的词；反馈使用例句说明语气与适用场景差别。' },
+    { id: 'cn-sentence-expansion-tree', name: '句子长大树', grade: '三年级', focus: '句子主干与修饰成分扩写', tagline: '从主干句添加时间、地点和动作细节', activity: '显示简短主干句，将时间、地点、动作或状态词卡加到枝条；接受多种通顺表达，不将示例视为唯一答案。' },
+    { id: 'cn-paragraph-order-train', name: '段落顺序列车', grade: '四年级', focus: '时间顺序、句间衔接与段落结构', tagline: '观察指代和因果线索，把打乱句子排成段落', activity: '拖动句子卡排序，并点击标记时间词、指代词或因果词；若题目允许多种顺序，切换为教师确认模式。' },
+    { id: 'cn-poetry-rhythm-stones', name: '诗句节奏踏石', grade: '五年级', focus: '古诗朗读节奏、停顿与句意', tagline: '沿节奏石标出停顿，读出古诗韵律', activity: '把停顿标记放到词组分隔点，完成后分段高亮朗读；诗句文本与参考节奏均可由教师替换。' },
+    { id: 'cn-character-evolution-gallery', name: '汉字演变小画廊', grade: '四年级', focus: '象形、指事、会意等造字现象', tagline: '配对古文字形与现代汉字，发现造字线索', activity: '将审核过的古文字卡与现代字配对，再选造字观察标签；没有可靠字形资料的字不进入题库。' },
+    { id: 'cn-idiom-scene-theater', name: '成语情境小剧场', grade: '四年级', focus: '成语含义、语境和使用对象', tagline: '看短情境猜成语，再从动作语气理解准确含义', activity: '先演示不含答案文字的简笔情境，学生选择成语并匹配释义或造句；反馈指出适用语境与常见误用。' },
+    { id: 'cn-punctuation-signal-box', name: '标点信号灯', grade: '二年级', focus: '句号、问号、感叹号和语气辨析', tagline: '读懂句子语气，为句尾选择合适标点', activity: '读句后点击句尾标点灯；对话句结合上下文判断，反馈播放带正确语调的整句供对比。' },
+    { id: 'cn-description-five-senses', name: '五感描写摄影棚', grade: '五年级', focus: '观察顺序、感官词语与具体描写', tagline: '从场景发现感官线索，组合词语写具体句子', activity: '用简笔场景呈现日常物品，先分类视觉、听觉、触觉词卡，再组合成描写；开放表达由教师判断。' },
+    { id: 'cn-reading-main-idea-lighthouse', name: '阅读主旨灯塔', grade: '五年级', focus: '中心句、关键细节与主旨概括', tagline: '找关键句，再把支持细节连到段落中心意思', activity: '学生先点选关键句，再把两条细节连到主旨卡；无中心句段落切换开放概括并由老师确认。' },
+    { id: 'cn-character-radical-clinic', name: '形近字诊所', grade: '三年级', focus: '形近字部件差异和语境用字', tagline: '找出字形差异并修复句子用字', activity: '病历卡展示一对形近字和含错句子，学生圈出差异部件并修正；反馈比较关键笔画、偏旁和搭配。' },
+    { id: 'cn-four-character-phrase-builder', name: '四字词语拼图', grade: '三年级', focus: '四字词语字序、读音与含义', tagline: '组合打散汉字卡还原词语，并连接合适情境', activity: '将四张汉字卡依序拼成已学词语，再配释义或情境；题库只使用教师确认词语，避免生造词。' },
+    { id: 'cn-oral-expression-path', name: '口语表达路线图', grade: '三年级', focus: '组织观点、理由和例子', tagline: '沿表达路线组织发言，让观点有依据', activity: '抽取贴近日常的话题，把观点、理由和例子卡排好后口头作答；教师点击完成或继续练习，不做自动语音评分。' },
+    { id: 'cn-poetry-image-matcher', name: '古诗意象配对馆', grade: '五年级', focus: '古诗意象、季节和情感证据', tagline: '连接诗句、景物和线索，读懂诗歌画面', activity: '将教材诗句与景物、季节、情感线索连线，必须回到诗句关键词佐证，不把含蓄诗意简化成唯一情绪。' },
+    { id: 'cn-narrative-viewpoint-camera', name: '叙事视角摄像机', grade: '六年级', focus: '第一、第三人称和叙述信息范围', tagline: '切换故事镜头，判断谁在讲述和观察', activity: '同一原创微型故事配不同叙述镜头，判断句子来自谁的观察，再改写一处并比较信息变化。' },
+  ],
+  英语: [
+    { id: 'en-alphabet-sound-ferry', name: '字母音渡船', grade: '一年级', focus: '字母名称音、字母音和大小写', tagline: '听字母发音，把小船靠到对应字母码头', activity: '播放字母名称或字母音，学生把船拖到正确大小写码头；允许重复播放，静音时显示教师可读提示。' },
+    { id: 'en-rhyme-family-garden', name: '英语押韵花园', grade: '二年级', focus: '常见短元音与押韵词族', tagline: '把同韵词种在一起，观察词尾发音', activity: '听读目标词，把押韵词放入同一花圃；以发音而非拼写外形为准，加入干扰项与慢速示范。' },
+    { id: 'en-vowel-team-airship', name: '元音组合飞艇', grade: '四年级', focus: '常见元音字母组合及发音', tagline: '根据元音音素给单词气囊分类', activity: '将含ai/ay、ee/ea等目标组合的熟词放入飞艇舱位；题库限于读音明确的常用词，并提供喇叭重播。' },
+    { id: 'en-syllable-clap-train', name: '音节拍手列车', grade: '三年级', focus: '常见单词音节数量与节奏', tagline: '听词语节奏分音节，让车厢数量对应词语', activity: '播放常见词，按音节数选择车厢并点击节拍点；反馈使用慢速分节朗读，不依赖语音自动评分。' },
+    { id: 'en-article-a-an-harbor', name: '冠词港口分流', grade: '四年级', focus: '不定冠词a/an与单词首音', tagline: '听单词开头音，把名词送到正确船坞', activity: '把名词卡送到a或an码头，重点听首音而非首字母；完成后显示完整短语并朗读。' },
+    { id: 'en-pronoun-reference-puzzle', name: '代词指向拼图', grade: '五年级', focus: '人称代词和上下文指代', tagline: '把he、she、it、they连回句子指代的人或物', activity: '高亮短文代词，连线到前文人物或事物，再选择代词补句；人物信息清楚，不设置模糊指代。' },
+    { id: 'en-preposition-room-map', name: '介词房间地图', grade: '四年级', focus: '常见地点和方位介词', tagline: '按in、on、under等指令摆放物品', activity: '根据英文句子将球、书等物品拖到桌上、盒内或椅后，再选择介词补全句子；图示位置清晰可见。' },
+    { id: 'en-comparative-ski-race', name: '比较级滑雪赛', grade: '五年级', focus: '常见形容词比较级和than句型', tagline: '比较两件物品的可见属性，选择正确比较句', activity: '展示属性可见的两件物品，完成shorter/taller/heavier等句子；只用规则清晰的教材词汇，并由数据核对语义。' },
+    { id: 'en-past-tense-timeline', name: '过去时旅行时间线', grade: '五年级', focus: '一般过去时和常见动词变形', tagline: '把昨天发生的动作放到过去时间线上', activity: '连接yesterday等时间卡与句子，再选动词过去式补空；反馈区分规则变化和教材常见不规则变化。' },
+    { id: 'en-question-word-compass', name: '疑问词罗盘', grade: '四年级', focus: '疑问词与问答信息对应关系', tagline: '根据缺失信息选择who、where、when、what或how', activity: '隐藏人物、地点、时间或方式中的一项，选择疑问词并连到合适回答；每题只缺一个信息点确保答案唯一。' },
+    { id: 'en-dialogue-turn-taking', name: '礼貌对话接话球', grade: '四年级', focus: '问候、请求与感谢等礼貌表达', tagline: '把合适回应传给对话伙伴，练习自然接话', activity: '角色轮流提出问候或请求，学生选择自然且语义适合的回应；可点击朗读对话，错项说明语用差别。' },
+    { id: 'en-countable-uncountable-market', name: '可数不可数超市', grade: '五年级', focus: '名词可数性及常见量词', tagline: '给食物篮搭配数量词，区分可数与不可数名词', activity: '将a/an、some、many或much等标签配给熟悉物品；反馈展示完整短语，只使用教材范围词汇。' },
+    { id: 'en-word-stress-drum-kit', name: '单词重音鼓手', grade: '六年级', focus: '常见双音节词的重音位置', tagline: '把重读音节敲成强拍，帮助记忆读音', activity: '播放教材常见双音节词，点击对应音节鼓点；支持慢放和教师示范，不进行口音打分。' },
+    { id: 'en-word-building-prefix-puzzle', name: '单词构词拼装台', grade: '六年级', focus: '常见前缀、后缀与词形变化', tagline: '为熟词添加un-、re-和-er等词块', activity: '把un-/re-或-er/-ing接到教材词根，再根据短句选择词义；只接受题库预设的有效形式。' },
+    { id: 'en-daily-routine-clock', name: '每日作息时钟', grade: '三年级', focus: '整点半点和日常活动表达', tagline: '把时钟时间和日常活动配起来，练习英文时间句', activity: '拨指针到目标时刻，再选择It is... o’clock/half past...；反馈对比时针和分针位置。' },
+    { id: 'en-weather-forecast-studio', name: '天气预报播报台', grade: '四年级', focus: '天气词汇、季节和简短预报句式', tagline: '给天气地图配上sunny、rainy、windy等词', activity: '把天气词卡放到城市图标旁，再用It is... in...补全播报；地图数据与答案保持一致。' },
+    { id: 'en-body-health-checkup', name: '身体部位健康检查', grade: '三年级', focus: '常见身体部位词汇和健康句式', tagline: '把英文身体词贴到人物图上，再完成短句', activity: '在友好简笔人体图上贴head/arm/knee标签，再补全I have a...；支持点击标签作为拖拽备用。' },
+    { id: 'en-calendar-months-wheel', name: '月份星期日历轮', grade: '三年级', focus: '星期、月份、日期和日历问答', tagline: '转动日历找到日期、星期与月份', activity: '将日历指针移到目标日期，选择英文月份和星期；使用固定样例保证星期正确，并提示序数词。' },
+  ],
+  科学: [
+    { id: 'sci-plant-growth-greenhouse', name: '植物生长温室', grade: '三年级', focus: '植物生长条件和对照实验', tagline: '分别调整光照、水和温度，观察植物生长', activity: '开关光照、浇水并选择温度档，先预测再查看阶段记录；一次只改一个条件，明确结果是模型示意数据。' },
+    { id: 'sci-human-digestion-route', name: '食物旅行消化道', grade: '四年级', focus: '消化系统主要器官和食物通过顺序', tagline: '沿路线移动食物卡，了解器官参与顺序', activity: '把食物卡依次放到口腔、食道、胃、小肠和大肠，并匹配简短功能；画面适龄健康、不呈现不适细节。' },
+    { id: 'sci-human-breathing-lab', name: '呼吸节奏观察室', grade: '四年级', focus: '吸气呼气时胸廓、膈肌和肺的变化', tagline: '拖动呼吸模型观察肺部变化', activity: '拖动简化瓶体模型下方膜片，观察气球大小并放置吸气/呼气箭头；说明模型与真实人体并不完全相同。' },
+    { id: 'sci-heart-circulation-loop', name: '血液循环路线灯', grade: '五年级', focus: '心脏、肺和身体间的循环关系', tagline: '连接心脏、肺和身体路线，梳理血液流动方向', activity: '连接心脏、肺与身体节点，用颜色区分含氧变化；只覆盖小学基础概念，不引入超纲细节。' },
+    { id: 'sci-weather-front-board', name: '天气观察预报板', grade: '四年级', focus: '温度、风向、云量和降水信息', tagline: '读天气符号整理一天的天气变化', activity: '把温度计、风向箭头和降雨符号放到对应时段，再选准确描述；所有数值标明单位。' },
+    { id: 'sci-magnet-field-playground', name: '磁铁探秘游乐场', grade: '三年级', focus: '磁性材料和磁极相互作用', tagline: '预测并验证样品能否被磁铁吸引', activity: '先判断标明材质的样品是否被吸引，再移动两个磁极观察相吸相斥；强调并非所有金属都能被磁铁吸引。' },
+    { id: 'sci-sound-vibration-studio', name: '声音振动录音棚', grade: '三年级', focus: '声音由振动产生及振动与音调', tagline: '改变琴弦模型，观察振动快慢和音调变化', activity: '点击或拖动琴弦模型改变长度和松紧，以波形显示振动变化并配合合成音；静音时仍可看波形判断。' },
+    { id: 'sci-rock-cycle-sorter', name: '岩石观察分类站', grade: '五年级', focus: '常见岩石的观察特征和分类', tagline: '根据颗粒、层理和硬度线索分类岩石样本', activity: '样本卡展示颗粒、层理等线索，先选证据再分类；不只凭颜色判断，类别与教师选用教材一致。' },
+    { id: 'sci-soil-layer-dig', name: '土壤剖面挖掘队', grade: '三年级', focus: '土壤组成、分层观察和生物作用', tagline: '逐层打开土壤剖面，识别组成和小生物', activity: '逐层观察枯叶、腐殖质、矿物颗粒及小生物图示，并连接描述卡；注明不同地点土壤情况有差异。' },
+    { id: 'sci-eclipse-shadow-model', name: '日食月食模型屋', grade: '六年级', focus: '日食月食时太阳、地球和月球的位置', tagline: '移动天体模型，观察不同遮挡形成的现象', activity: '拖动三个天体到示意位置，观察影子落点并判别日食或月食；标明模型并非实际比例，方向清楚。' },
+    { id: 'sci-moon-phase-calendar', name: '月相日历观察台', grade: '六年级', focus: '月球受光面、观察方向和月相周期', tagline: '转动月球位置并连接常见月相顺序', activity: '固定太阳光方向，拖动月球绕地球移动并切换观察视角；特别说明月相不是地球影子造成。' },
+    { id: 'sci-fossil-time-layers', name: '化石地层时间梯', grade: '六年级', focus: '化石、地层与相对年代', tagline: '按地层位置比较化石相对新旧', activity: '把化石卡放入示意地层并标出由下到上的相对先后；注明这是简化模型，不讨论复杂地层扰动。' },
+    { id: 'sci-energy-transfer-domino', name: '能量传递多米诺', grade: '五年级', focus: '生活器具中的能量来源、传递和转化', tagline: '连接电池、灯泡和风扇，追踪能量变化', activity: '将能量卡按电池储能、电能、光热或运动等关系连成链；反馈区分能量转化与能量凭空产生。' },
+    { id: 'sci-ecosystem-food-web', name: '生态食物网连线图', grade: '五年级', focus: '生产者、消费者与食物网关系', tagline: '连接多条食物链，观察生物间关系', activity: '从生产者开始连接“被谁吃”的箭头，构成交织食物链；箭头表示能量流向，移除物种后观察关联。' },
+    { id: 'sci-water-filter-design', name: '净水层层过滤站', grade: '四年级', focus: '过滤材料、颗粒大小与净水方法', tagline: '组合过滤层并观察浑水变化，区分过滤能力', activity: '排列纱布、砂石等模型过滤层，运行后比较可见颗粒；明确过滤不能保证水可直接饮用，也不等于消毒。' },
+    { id: 'sci-plant-pollination-path', name: '花粉旅行观察站', grade: '四年级', focus: '花的结构、传粉和种子形成', tagline: '把传粉过程接成路线，区分传粉和受精', activity: '将花粉从雄蕊移到雌蕊柱头，再排列后续过程；用适龄术语区分传粉与受精。' },
+    { id: 'sci-insect-life-cycle-wheel', name: '昆虫生命周期转盘', grade: '三年级', focus: '昆虫生命周期及发育阶段差异', tagline: '比较完全变态和不完全变态的变化', activity: '将卵、幼虫、蛹、成虫等阶段排成环形路线，对比蝴蝶与蝗虫；每种生物使用核对过的实际阶段。' },
+    { id: 'sci-light-reflection-mirror', name: '光线反射迷宫', grade: '四年级', focus: '光沿直线传播和镜面反射现象', tagline: '转动平面镜改变光束方向照亮目标', activity: '旋转镜片调整光路，使用清晰箭头表示光线；每次只放一面镜子，并提供点击和拖动角度控制。' },
+  ],
+  通用: [
+    { id: 'gen-team-puzzle-relay', name: '小组拼图接力赛', grade: '全年级', focus: '跨学科问答与小组分工协作', tagline: '轮流完成题目赢取拼图块，共同揭晓图案', activity: '分组轮流作答，答对获得一块拼图；教师可手动确认开放题，最后全班共同揭晓完整图案。' },
+    { id: 'gen-classroom-bingo-grid', name: '全班知识宾果', grade: '全年级', focus: '词汇、概念、结果和事实听辨', tagline: '在知识九宫格中找到描述对应答案并连线', activity: '老师读出描述，学生点击九宫格匹配词条；支持轮换题目和卡片位置，连成横竖斜线后复核答案。' },
+    { id: 'gen-mystery-envelope-vote', name: '神秘信封观点投票', grade: '全年级', focus: '观点表达、判断与课堂讨论', tagline: '抽取问题后全班投票，再展示理由进行讨论', activity: '信封逐轮揭示开放问题，匿名选择立场并查看全班比例；票数不代表正确率，由老师组织理由讨论。' },
+    { id: 'gen-classroom-boss-battle', name: '全班合力打怪兽', grade: '全年级', focus: '各学科单元题目和全班合作复习', tagline: '答对题为怪兽降护盾，不淘汰任何学生', activity: '答对增加团队能量并减少护盾，答错揭示提示后允许重试；不设置个人淘汰，题目和难度可替换。' },
+    { id: 'gen-choice-consequence-tree', name: '选择后果故事树', grade: '全年级', focus: '情境判断、因果推理和价值讨论', tagline: '选择展开不同故事路线，比较行动带来的后果', activity: '原创校园情景按教师预设选项展开分支，每种选择都有可解释后果；开放问题不设置单一分数。' },
+    { id: 'gen-random-team-spinner', name: '公平分组转盘', grade: '全年级', focus: '课堂名单抽取、发言轮换与分组', tagline: '随机抽取发言者或小组，减少重复点名', activity: '教师输入名单后抽单人或小组，可标记已抽对象减少重复；名单仅保存在当前页面，不上传或长期保存。' },
+    { id: 'gen-classroom-escape-locks', name: '知识密室四把锁', grade: '中高年级', focus: '跨学科复习和分步骤解题', tagline: '解决四类题目收集密码线索，合作打开宝箱', activity: '每关正确答案映射到密码一位，教师编辑四关题目和密码；密码逻辑来自题库配置，答对可继续开锁。' },
+    { id: 'gen-speed-round-buzzer', name: '三秒反应抢答台', grade: '中高年级', focus: '短题快答、口算和事实回顾', tagline: '两侧选手同步作答，控制短题抢答节奏', activity: '左右选手拥有独立触控按钮与计分区，题目出现才开始计时；超时允许跳题，不把手速作为掌握度评价。' },
+    { id: 'gen-knowledge-domino-chain', name: '知识接龙多米诺', grade: '全年级', focus: '定义、例子、原因和结果的关系', tagline: '把上一张卡的答案接到下一张卡的问题', activity: '卡片一端写线索一端写答案，学生选择能首尾相接的卡；教师可编辑知识关系链并查看连接图。' },
+    { id: 'gen-station-rotation-map', name: '课堂闯关站点地图', grade: '全年级', focus: '混合题型、分层复习和课堂节奏管理', tagline: '访问多个学习站点，每站完成一种复习任务', activity: '教师创建最多六个站点并指定题型，完成或老师确认后开放下一站；支持暂停、返回、跳过并保持进度。' },
+    { id: 'gen-confidence-check-clouds', name: '学习信心天气图', grade: '全年级', focus: '课堂形成性反馈和学生自我评估', tagline: '匿名选择晴、多云或雨，查看全班理解信号', activity: '匿名选择“我会了/还需练习/需要帮助”，汇总只展示班级比例，不记录身份；老师依据结果调整复习。' },
+    { id: 'gen-two-truths-one-myth', name: '两真一误辨析局', grade: '中高年级', focus: '事实核对、概念辨析与证据表达', tagline: '找出三条陈述中的错误内容并说明依据', activity: '每轮展示两条符合本课内容和一条有明确错误的陈述；选择后必须点出证据，老师可审核并解释误区。' },
+    { id: 'gen-picture-clue-reveal', name: '渐显图片猜知识', grade: '全年级', focus: '观察推测、科学图像和教材插图回顾', tagline: '从局部逐步揭开图片，根据线索作出预测', activity: '教师选择图片后逐块揭开遮罩，学生先预测再看完整图；无图片时可用本地题干卡片，不加载外链。' },
+    { id: 'gen-pairing-memory-race', name: '知识配对记忆赛', grade: '全年级', focus: '词汇、概念与解释之间的关联记忆', tagline: '翻开两张卡，寻找词语和释义之间的配对', activity: '卡片统一背面，依次翻两张寻找配对；配对后显示解释，未配对短暂展示后翻回，教师可设置卡片数量。' },
+    { id: 'gen-classroom-progress-ladder', name: '班级共同进度梯', grade: '全年级', focus: '多阶段课堂目标管理与参与激励', tagline: '每完成一个任务，全班共同向目标前进一步', activity: '教师设置3至8个阶段目标，每完成一项推进阶梯并标记完成；用集体进度取代个体排名，结束回顾清单。' },
+    { id: 'gen-draw-and-guess-board', name: '粉笔画线索猜词', grade: '全年级', focus: '词汇回忆、概念表达与合作', tagline: '一位同学在白板画线索，大家猜本课词库内容', activity: '提供画笔粗细、撤销和清空，教师从自定义词库抽题；猜中后显示词义，不保存学生绘画内容。' },
+    { id: 'gen-exit-ticket-cloud', name: '下课前一分钟出口卡', grade: '全年级', focus: '课堂总结、概念回忆和学习自评', tagline: '一道关键题加一个自评问题，快速结束课堂', activity: '老师设置一道离堂题及“最清楚/还想再练”选项，匿名提交后显示全班汇总，不保存个人身份。' },
+  ],
+};
+
+const EXPANDED_TEMPLATES = (Object.entries(EXPANDED_TEMPLATE_SEEDS) as [TemplateSubject, ExpandedTemplateSeed[]][])
+  .flatMap(([subject, seeds]) => buildExpandedTemplates(subject, seeds));
+
+
 export const GAME_TEMPLATES: GameTemplate[] = [
   // ======================== 数学（10套） ========================
   {
@@ -792,7 +929,7 @@ export const GAME_TEMPLATES: GameTemplate[] = [
     blueprint:
       '【模板结构：水的三态交互实验】上方交互烧杯+大号可拖动温度计滑块（<0℃冰块结晶、0~99℃液态水波纹、>=100℃沸腾气泡与上升白汽，温度大字实时更新）；下方切换“自由实验演示 / 课堂挑战答题”两模式，答题模式提供8道三态情景题并接入WB.sfx与WB.recordMistake()。',
   },
-  // ======================== 新增玩法（16套） ========================
+  // ======================== 新增玩法（16 套） ========================
   {
     id: "math-number-line-express",
     name: "数轴快车站",
@@ -1033,6 +1170,7 @@ export const GAME_TEMPLATES: GameTemplate[] = [
     defaultPrompt: "生成一个跨学科知识排序接力游戏。教师可替换题目数据，学生小组轮流将步骤卡、事件卡或数字卡拖到路线槽中，点击提交后显示正确顺序和简短理由；设置6轮团队计分。",
     blueprint: "【模板结构：知识排序接力跑】屏幕中央为从起点到终点的清晰排序轨道，卡片支持拖拽与点击换位，设置“提交”“撤销一步”和“重排”控件；题型数据置于GAME_DATA。支持由老师选择正序/逆序或流程排序，判定使用题目明确的唯一答案；若知识允许多种合理顺序，则切换为教师确认模式。每轮显示小组轮次和分数，答错给局部提示并WB.recordMistake()，不使用影响阅读的高频动画。",
   },
+  ...EXPANDED_TEMPLATES,
 ];
 
 export function getTemplateById(id: string | null | undefined): GameTemplate | null {
