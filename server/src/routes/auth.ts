@@ -85,12 +85,16 @@ authRoutes.post('/register', registerIpLimiter, async (c) => {
 
   const username = String(body?.username ?? '').trim();
   const password = String(body?.password ?? '');
+  const displayName = String(body?.displayName ?? username).trim();
   const allowedSubjects = new Set(['', '数学', '语文', '英语', '科学', '通用']);
   const rawSubject = String(body?.subject ?? '').trim();
   const subject = allowedSubjects.has(rawSubject) ? rawSubject : '';
 
   if (!/^[a-zA-Z0-9_\u4e00-\u9fa5]{2,24}$/.test(username)) {
-    return c.json({ error: '用户名需为 2~24 位中英文、数字或下划线' }, 400);
+    return c.json({ error: '登录用户名需为 2~24 位中英文、数字或下划线' }, 400);
+  }
+  if (!displayName || displayName.length > 40) {
+    return c.json({ error: '显示名称需为 1~40 个字符' }, 400);
   }
   if (password.length < 6 || password.length > 64) {
     return c.json({ error: '密码长度需在 6~64 位之间' }, 400);
@@ -110,9 +114,9 @@ authRoutes.post('/register', registerIpLimiter, async (c) => {
   const userId = withTransaction((tx) => {
     const res = tx
       .prepare(
-        `INSERT INTO users (username, password_hash, role, subject, credits, is_active) VALUES (?, ?, 'teacher', ?, ?, 1)`,
+        `INSERT INTO users (username, display_name, password_hash, role, subject, credits, is_active) VALUES (?, ?, ?, 'teacher', ?, ?, 1)`,
       )
-      .run(username, passwordHash, subject, initialCredits);
+      .run(username, displayName, passwordHash, subject, initialCredits);
     const id = Number(res.lastInsertRowid);
     if (initialCredits > 0) {
       tx.prepare(
@@ -207,7 +211,7 @@ authRoutes.post('/change-password', requireAuth, changePasswordLimiter, async (c
 
   const nextHash = hashPassword(newPassword);
   db.prepare(
-    `UPDATE users SET password_hash = ?, token_version = token_version + 1 WHERE id = ?`,
+    `UPDATE users SET password_hash = ?, token_version = token_version + 1, password_reset_required = 0 WHERE id = ?`,
   ).run(nextHash, user.id);
 
   // Refresh session token with incremented token_version (immediately invalidates old cookies on other devices)
@@ -221,12 +225,16 @@ authRoutes.patch('/profile', requireAuth, async (c) => {
   const user = c.get('user');
   const body = await c.req.json().catch(() => null);
   const allowed = new Set(['', '数学', '语文', '英语', '科学', '通用']);
-  const subject = String(body?.subject ?? '').trim();
+  const displayName = String(body?.displayName ?? user.displayName).trim();
+  const subject = String(body?.subject ?? user.subject).trim();
+  if (!displayName || displayName.length > 40) {
+    return c.json({ error: '显示名称需为 1~40 个字符' }, 400);
+  }
   if (!allowed.has(subject)) {
     return c.json({ error: '无效的学科选项' }, 400);
   }
   const db = getDb();
-  db.prepare(`UPDATE users SET subject = ? WHERE id = ?`).run(subject, user.id);
+  db.prepare(`UPDATE users SET display_name = ?, subject = ? WHERE id = ?`).run(displayName, subject, user.id);
   const updated = findUserById(user.id)!;
   return c.json({ user: updated });
 });

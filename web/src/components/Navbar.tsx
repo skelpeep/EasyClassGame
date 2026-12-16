@@ -12,6 +12,7 @@ import {
   MonitorPlay,
   Settings,
   Sparkles,
+  UserRound,
 } from 'lucide-react';
 import {
   TEACHER_SUBJECTS,
@@ -31,9 +32,15 @@ interface NavbarProps {
 }
 
 export function Navbar({ path, navigate }: NavbarProps) {
-  const { user, updateSubject, logout } = useAuth();
+  const { user, updateProfile, logout, refreshUser } = useAuth();
   const toast = useToast();
   const [showLedger, setShowLedger] = useState(false);
+  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  const [showProfile, setShowProfile] = useState(false);
+  const [profileName, setProfileName] = useState('');
+  const [profileSubject, setProfileSubject] = useState<TeacherSubject>('');
+  const [savingProfile, setSavingProfile] = useState(false);
+  const [profileError, setProfileError] = useState<string | null>(null);
   const [ledger, setLedger] = useState<CreditLedgerItem[]>([]);
   const [loadingLedger, setLoadingLedger] = useState(false);
   const [showChangePwd, setShowChangePwd] = useState(false);
@@ -46,7 +53,12 @@ export function Navbar({ path, navigate }: NavbarProps) {
   const [savingSubject, setSavingSubject] = useState(false);
   const [bgJob, setBgJob] = useState<GenerationJobSnapshot | null>(null);
   const subjectMenuRef = useRef<HTMLDivElement>(null);
+  const accountMenuRef = useRef<HTMLDivElement>(null);
+  const accountMenuTriggerRef = useRef<HTMLButtonElement>(null);
 
+  useEffect(() => {
+    if (user?.mustChangePassword) setShowChangePwd(true);
+  }, [user?.mustChangePassword]);
   const isOnWorkbench = path === '/' || path.startsWith('/game/');
 
   useEffect(() => {
@@ -89,12 +101,57 @@ export function Navbar({ path, navigate }: NavbarProps) {
     };
   }, [subjectOpen]);
 
+  useEffect(() => {
+    if (!accountMenuOpen) return;
+    const onOutside = (e: MouseEvent) => {
+      if (accountMenuRef.current && !accountMenuRef.current.contains(e.target as Node)) {
+        setAccountMenuOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setAccountMenuOpen(false);
+        accountMenuTriggerRef.current?.focus();
+      }
+    };
+    document.addEventListener('mousedown', onOutside);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onOutside);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [accountMenuOpen]);
+
+  const openProfile = () => {
+    if (!user) return;
+    setProfileName(user.displayName);
+    setProfileSubject(user.subject);
+    setProfileError(null);
+    setAccountMenuOpen(false);
+    setShowProfile(true);
+  };
+
+  const handleSaveProfile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setProfileError(null);
+    setSavingProfile(true);
+    try {
+      await updateProfile(profileName.trim(), profileSubject);
+      toast('个人资料已保存');
+      setShowProfile(false);
+    } catch (err) {
+      setProfileError(err instanceof Error ? err.message : '保存失败，请重试');
+    } finally {
+      setSavingProfile(false);
+    }
+  };
+
   const handleSelectSubject = async (next: TeacherSubject) => {
     setSubjectOpen(false);
     if (!user || user.subject === next || savingSubject) return;
     setSavingSubject(true);
     try {
-      await updateSubject(next);
+      await updateProfile(user.displayName, next);
       toast(next ? `已选择「${next}」学科，模板已自动匹配` : '已切换为全部学科模板');
     } catch (err) {
       toast(err instanceof Error ? err.message : '学科保存失败', 'error');
@@ -128,6 +185,7 @@ export function Navbar({ path, navigate }: NavbarProps) {
         method: 'POST',
         body: JSON.stringify({ currentPassword, newPassword }),
       });
+      await refreshUser();
       toast('密码已修改成功');
       setShowChangePwd(false);
     } catch (err) {
@@ -267,32 +325,43 @@ export function Navbar({ path, navigate }: NavbarProps) {
                   <span className="hidden sm:inline">积分</span>
                 </button>
 
-                <button
-                  type="button"
-                  onClick={openChangePwd}
-                  title={`账号：${user.username}（点击修改密码）`}
-                  aria-label="修改密码"
-                  className="inline-flex items-center gap-1.5 rounded-full border border-transparent px-1.5 py-0.5 text-sm text-muted transition-colors hover:border-line hover:bg-paper hover:text-ink"
-                >
-                  <span className="flex h-7 w-7 items-center justify-center rounded-full bg-brand-soft text-xs font-bold text-brand">
-                    {user.username.slice(0, 1).toUpperCase()}
-                  </span>
-                  <span className="hidden md:inline">{user.username}</span>
-                  <KeyRound className="h-3.5 w-3.5 text-faint" />
-                </button>
-
-                <button
-                  type="button"
-                  onClick={async () => {
-                    await logout();
-                    navigate('/login');
-                  }}
-                  title="退出登录"
-                  aria-label="退出登录"
-                  className="btn btn-ghost btn-sm"
-                >
-                  <LogOut className="h-4 w-4" />
-                </button>
+                <div ref={accountMenuRef} className="relative">
+                  <button
+                    ref={accountMenuTriggerRef}
+                    type="button"
+                    onClick={() => setAccountMenuOpen((open) => !open)}
+                    aria-label={`账号菜单，${user.displayName}`}
+                    aria-expanded={accountMenuOpen}
+                    aria-controls="account-actions"
+                    className="inline-flex max-w-[180px] items-center gap-2 rounded-full border border-line px-2 py-1 text-sm font-medium text-ink hover:bg-paper"
+                  >
+                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-brand-soft text-xs font-bold text-brand">
+                      {Array.from(user.displayName)[0]?.toUpperCase() ?? '师'}
+                    </span>
+                    <span className="hidden truncate sm:inline">{user.displayName}</span>
+                    <ChevronDown className="h-3.5 w-3.5 shrink-0 text-faint" />
+                  </button>
+                  {accountMenuOpen && (
+                    <div id="account-actions" className="absolute right-0 mt-2 w-56 overflow-hidden rounded-xl border border-line bg-white py-1 shadow-lg">
+                      <div className="border-b border-line px-3 py-2">
+                        <div className="truncate text-sm font-semibold text-ink">{user.displayName}</div>
+                        <div className="truncate text-xs text-faint">登录名：{user.username}</div>
+                      </div>
+                      <button type="button" onClick={openProfile} className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-ink hover:bg-paper">
+                        <UserRound className="h-4 w-4 text-muted" />个人资料
+                      </button>
+                      <button type="button" onClick={() => { setAccountMenuOpen(false); openChangePwd(); }} className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-ink hover:bg-paper">
+                        <KeyRound className="h-4 w-4 text-muted" />修改密码
+                      </button>
+                      <button type="button" onClick={() => { setAccountMenuOpen(false); void openLedger(); }} className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-ink hover:bg-paper">
+                        <Coins className="h-4 w-4 text-muted" />积分明细
+                      </button>
+                      <button type="button" onClick={async () => { setAccountMenuOpen(false); await logout(); navigate('/login'); }} className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-redink hover:bg-redink-soft">
+                        <LogOut className="h-4 w-4" />退出登录
+                      </button>
+                    </div>
+                  )}
+                </div>
               </>
             ) : (
               path !== '/code' && (
@@ -369,18 +438,67 @@ export function Navbar({ path, navigate }: NavbarProps) {
         </Modal>
       )}
 
+      {showProfile && (
+        <Modal
+          title="个人资料"
+          description={`登录用户名：${user?.username ?? ''}（不可修改）`}
+          onClose={() => !savingProfile && setShowProfile(false)}
+          size="sm"
+          dismissible={!savingProfile}
+        >
+          <form onSubmit={(e) => void handleSaveProfile(e)} className="space-y-4 p-5">
+            <div>
+              <label htmlFor="profile-display-name" className="field-label">显示名称</label>
+              <input
+                id="profile-display-name"
+                required
+                minLength={1}
+                maxLength={40}
+                autoComplete="name"
+                value={profileName}
+                onChange={(e) => setProfileName(e.target.value)}
+                className="input"
+                autoFocus
+              />
+              <p className="mt-1 text-xs text-faint">名称会显示在导航栏和账号列表中</p>
+            </div>
+            <fieldset>
+              <legend className="field-label">任教学科</legend>
+              <div className="flex flex-wrap gap-2">
+                {TEACHER_SUBJECTS.map((option) => (
+                  <button
+                    key={option.value || 'all'}
+                    type="button"
+                    aria-pressed={profileSubject === option.value}
+                    onClick={() => setProfileSubject(option.value)}
+                    className={`rounded-full border px-3 py-1.5 text-sm ${profileSubject === option.value ? 'border-brand bg-brand text-white' : 'border-line text-muted hover:bg-paper'}`}
+                  >
+                    {option.label}
+                  </button>
+                ))}
+              </div>
+            </fieldset>
+            {profileError && <p role="alert" className="text-sm text-redink">{profileError}</p>}
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setShowProfile(false)} className="btn btn-secondary" disabled={savingProfile}>取消</button>
+              <button type="submit" className="btn btn-primary" disabled={savingProfile}>{savingProfile ? '保存中…' : '保存资料'}</button>
+            </div>
+          </form>
+        </Modal>
+      )}
+
       {showChangePwd && (
         <Modal
-          title="修改登录密码"
-          description={`当前账号：${user?.username ?? ''}。修改成功后将自动保持登录状态。`}
+          title={user?.mustChangePassword ? '请先设置新密码' : '修改登录密码'}
+          description={user?.mustChangePassword ? '管理员为你重置了密码。为了保护账号，请先设置自己的新密码再继续使用。' : `账号：${user?.displayName ?? ''}（${user?.username ?? ''}）`}
           onClose={() => setShowChangePwd(false)}
           size="sm"
-          dismissible={!changingPwd}
+          dismissible={!changingPwd && !user?.mustChangePassword}
         >
           <form onSubmit={(e) => void handleChangePwd(e)} className="space-y-4 p-5">
             <div>
               <label htmlFor="chpwd-current" className="field-label">
-                当前密码
+                {user?.mustChangePassword ? '临时密码' : '当前密码'}
               </label>
               <input
                 id="chpwd-current"
@@ -431,16 +549,18 @@ export function Navbar({ path, navigate }: NavbarProps) {
               </div>
             )}
             <div className="flex justify-end gap-2 pt-1">
-              <button
-                type="button"
-                disabled={changingPwd}
-                onClick={() => setShowChangePwd(false)}
-                className="btn btn-secondary"
-              >
-                取消
-              </button>
+              {!user?.mustChangePassword && (
+                <button
+                  type="button"
+                  disabled={changingPwd}
+                  onClick={() => setShowChangePwd(false)}
+                  className="btn btn-secondary"
+                >
+                  取消
+                </button>
+              )}
               <button type="submit" disabled={changingPwd} className="btn btn-primary">
-                {changingPwd ? '保存中...' : '确认修改'}
+                {changingPwd ? '保存中…' : user?.mustChangePassword ? '设置并继续' : '确认修改'}
               </button>
             </div>
           </form>

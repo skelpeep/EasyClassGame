@@ -33,6 +33,8 @@ import { useToast } from '../components/ui/Toast';
 interface AdminUserRow {
   id: number;
   username: string;
+  displayName: string;
+  mustChangePassword: boolean;
   role: 'admin' | 'teacher';
   credits: number;
   isActive: boolean;
@@ -88,7 +90,10 @@ export function AdminPage() {
   const [adjustDelta, setAdjustDelta] = useState('100');
   const [adjustRemark, setAdjustRemark] = useState('管理员充值积分');
 
-  const [newUser, setNewUser] = useState({ username: '', password: '', credits: '100' });
+  const [newUser, setNewUser] = useState({ username: '', displayName: '', password: '', credits: '100' });
+  const [resetTarget, setResetTarget] = useState<AdminUserRow | null>(null);
+  const [resetPassword, setResetPassword] = useState('');
+  const [resetBusy, setResetBusy] = useState(false);
   const [showCreateUser, setShowCreateUser] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
 
@@ -417,16 +422,38 @@ export function AdminPage() {
         method: 'POST',
         body: JSON.stringify({
           username: newUser.username,
+          displayName: newUser.displayName,
           password: newUser.password,
           credits: Number(newUser.credits),
         }),
       });
-      toast(`已创建账号 ${newUser.username}`);
+      toast(`已创建账号 ${newUser.displayName || newUser.username}`);
       setShowCreateUser(false);
-      setNewUser({ username: '', password: '', credits: '100' });
+      setNewUser({ username: '', displayName: '', password: '', credits: '100' });
       await loadAll();
     } catch (err) {
       setActionError(err instanceof Error ? err.message : '创建失败');
+    }
+  };
+
+  const handleResetPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!resetTarget) return;
+    setResetBusy(true);
+    setActionError(null);
+    try {
+      await apiJson(`/api/admin/users/${resetTarget.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ newPassword: resetPassword }),
+      });
+      toast(`已重置 ${resetTarget.displayName} 的密码；请通过安全渠道转交临时密码`);
+      setResetTarget(null);
+      setResetPassword('');
+      await loadAll();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : '重置密码失败');
+    } finally {
+      setResetBusy(false);
     }
   };
 
@@ -532,7 +559,7 @@ export function AdminPage() {
             <table className="w-full text-left text-sm">
               <thead className="bg-paper text-xs text-muted">
                 <tr>
-                  <th className="px-5 py-3">用户名</th>
+                  <th className="px-5 py-3">教师 / 登录名</th>
                   <th className="px-4 py-3">角色</th>
                   <th className="px-4 py-3">剩余积分</th>
                   <th className="px-4 py-3">游戏数</th>
@@ -544,7 +571,7 @@ export function AdminPage() {
               <tbody className="divide-y divide-line">
                 {users.map((u) => (
                   <tr key={u.id} className="hover:bg-paper/70">
-                    <td className="px-5 py-3 font-semibold text-ink">{u.username}</td>
+                    <td className="px-5 py-3"><div className="font-semibold text-ink">{u.displayName}</div><div className="mt-0.5 text-xs text-faint">登录名：{u.username}</div></td>
                     <td className="px-4 py-3">
                       <span
                         className={`rounded-full px-2 py-0.5 text-xs font-medium ${
@@ -564,16 +591,32 @@ export function AdminPage() {
                       {u.totalTokens.toLocaleString()}
                     </td>
                     <td className="px-4 py-3">
-                      <span
-                        className={`rounded-full px-2 py-0.5 text-xs font-semibold ${
-                          u.isActive ? 'bg-brand-soft text-brand' : 'bg-redink-soft text-redink'
-                        }`}
-                      >
-                        {u.isActive ? '正常' : '已禁用'}
-                      </span>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-xs font-semibold ${
+                            u.isActive ? 'bg-brand-soft text-brand' : 'bg-redink-soft text-redink'
+                          }`}
+                        >
+                          {u.isActive ? '正常' : '已禁用'}
+                        </span>
+                        {u.isActive && u.mustChangePassword && (
+                          <span className="rounded-full bg-chalk-soft px-2 py-0.5 text-xs font-semibold text-chalk-ink">待修改临时密码</span>
+                        )}
+                      </div>
                     </td>
                     <td className="px-5 py-3">
                       <div className="flex items-center justify-end gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActionError(null);
+                          setResetTarget(u);
+                          setResetPassword('');
+                        }}
+                        className="btn btn-secondary btn-sm"
+                      >
+                        重置密码
+                      </button>
                       <button
                         type="button"
                         onClick={() => {
@@ -1601,27 +1644,77 @@ export function AdminPage() {
         </Modal>
       )}
 
+      {resetTarget && (
+        <Modal
+          title={`重置密码：${resetTarget.displayName}`}
+          description="该教师下次登录时必须修改密码；其他已登录设备会立即失效。请通过安全渠道单独告知临时密码。"
+          onClose={() => !resetBusy && setResetTarget(null)}
+          size="sm"
+          dismissible={!resetBusy}
+        >
+          <form onSubmit={(e) => void handleResetPassword(e)} className="space-y-4 p-5">
+            <div>
+              <label className="field-label" htmlFor="reset-user-password">新临时密码（6~64 位）</label>
+              <input
+                id="reset-user-password"
+                type="password"
+                required
+                minLength={6}
+                maxLength={64}
+                autoComplete="new-password"
+                value={resetPassword}
+                onChange={(e) => setResetPassword(e.target.value)}
+                className="input"
+                autoFocus
+              />
+            </div>
+            {actionError && <p role="alert" className="text-[13px] text-redink">{actionError}</p>}
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setResetTarget(null)} className="btn btn-secondary" disabled={resetBusy}>取消</button>
+              <button type="submit" className="btn btn-primary" disabled={resetBusy}>{resetBusy ? '正在重置…' : '重置并退出其他设备'}</button>
+            </div>
+          </form>
+        </Modal>
+      )}
+
       {showCreateUser && (
         <Modal title="新建教师账号" onClose={() => setShowCreateUser(false)} size="sm">
           <form onSubmit={handleCreateUser} className="space-y-4 p-5">
             <div>
-              <label className="field-label" htmlFor="nu-name">用户名</label>
+              <label className="field-label" htmlFor="nu-name">登录用户名</label>
               <input
                 id="nu-name"
                 required
-                autoComplete="off"
+                minLength={2}
+                maxLength={24}
+                pattern="[A-Za-z0-9_一-龥]{2,24}"
+                title="2~24 位中英文、数字或下划线"
+                autoComplete="username"
                 value={newUser.username}
                 onChange={(e) => setNewUser({ ...newUser, username: e.target.value })}
                 className="input"
               />
             </div>
             <div>
-              <label className="field-label" htmlFor="nu-pass">初始密码（至少 6 位）</label>
+              <label className="field-label" htmlFor="nu-display-name">显示名称</label>
+              <input
+                id="nu-display-name"
+                required
+                maxLength={40}
+                autoComplete="name"
+                value={newUser.displayName}
+                onChange={(e) => setNewUser({ ...newUser, displayName: e.target.value })}
+                className="input"
+              />
+            </div>
+            <div>
+              <label className="field-label" htmlFor="nu-pass">初始密码（至少 6 位，首次登录需修改）</label>
               <input
                 id="nu-pass"
                 required
                 type="password"
                 minLength={6}
+                maxLength={64}
                 autoComplete="new-password"
                 value={newUser.password}
                 onChange={(e) => setNewUser({ ...newUser, password: e.target.value })}

@@ -28,13 +28,15 @@ export function findUserById(userId: number): UserInfo | null {
   const db = getDb();
   const row = db
     .prepare(
-      `SELECT id, username, role, subject, credits, is_active, created_at FROM users WHERE id = ?`,
+      `SELECT id, username, display_name, password_reset_required, role, subject, credits, is_active, created_at FROM users WHERE id = ?`,
     )
     .get(userId) as Record<string, unknown> | undefined;
   if (!row) return null;
   return {
     id: Number(row.id),
     username: String(row.username),
+    displayName: String(row.display_name || row.username),
+    mustChangePassword: Number(row.password_reset_required) === 1,
     role: row.role as UserInfo['role'],
     subject: (String(row.subject ?? '') as UserInfo['subject']) || '',
     credits: Math.round(Number(row.credits) * 100) / 100,
@@ -62,6 +64,13 @@ export async function requireAuth(c: Context<{ Variables: AuthVariables }>, next
     }
     if (!user.isActive) {
       return c.json({ error: '账号已被禁用，请联系管理员' }, 403);
+    }
+    const passwordChangeAllowedPaths = new Set([
+      '/api/auth/me',
+      '/api/auth/change-password',
+    ]);
+    if (user.mustChangePassword && !passwordChangeAllowedPaths.has(c.req.path)) {
+      return c.json({ error: '请先修改临时密码后再继续使用', mustChangePassword: true }, 403);
     }
     c.set('user', user);
     await next();

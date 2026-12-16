@@ -8,7 +8,7 @@ interface AuthContextValue {
   refreshUser: () => Promise<void>;
   setUser: React.Dispatch<React.SetStateAction<UserInfo | null>>;
   updateCredits: (credits: number) => void;
-  updateSubject: (subject: TeacherSubject) => Promise<void>;
+  updateProfile: (displayName: string, subject: TeacherSubject) => Promise<void>;
   logout: () => Promise<void>;
 }
 
@@ -37,10 +37,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setUser((prev) => (prev ? { ...prev, credits } : prev));
   }, []);
 
-  const updateSubject = useCallback(async (subject: TeacherSubject) => {
+  const updateProfile = useCallback(async (displayName: string, subject: TeacherSubject) => {
     const res = await apiJson<{ user: UserInfo }>('/api/auth/profile', {
       method: 'PATCH',
-      body: JSON.stringify({ subject }),
+      body: JSON.stringify({ displayName, subject }),
     });
     setUser(res.user);
   }, []);
@@ -52,7 +52,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   return (
     <AuthContext.Provider
-      value={{ user, loading, refreshUser, setUser, updateCredits, updateSubject, logout }}
+      value={{ user, loading, refreshUser, setUser, updateCredits, updateProfile, logout }}
     >
       {children}
     </AuthContext.Provider>

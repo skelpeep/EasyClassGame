@@ -31,6 +31,8 @@ export const TEACHER_SUBJECTS: Array<{ value: TeacherSubject; label: string }> =
 export interface UserInfo {
   id: number;
   username: string;
+  displayName: string;
+  mustChangePassword: boolean;
   role: UserRole;
   subject: TeacherSubject;
   credits: number;

@@ -13,16 +13,18 @@ export function LoginPage({ navigate }: LoginPageProps) {
   const { setUser } = useAuth();
   const [mode, setMode] = useState<'login' | 'register'>('login');
   const [username, setUsername] = useState('');
+  const [displayName, setDisplayName] = useState('');
   const [password, setPassword] = useState('');
   const [inviteCode, setInviteCode] = useState('');
   const [subject, setSubject] = useState<TeacherSubject>('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [pubInfo, setPubInfo] = useState({
-    allowRegistration: true,
-    initialRegisterCredits: 100,
-    requireInviteCode: false,
-  });
+  const [pubInfo, setPubInfo] = useState<{
+    allowRegistration: boolean;
+    initialRegisterCredits: number;
+    requireInviteCode: boolean;
+  } | null>(null);
+  const [pubInfoError, setPubInfoError] = useState(false);
 
   useEffect(() => {
     apiJson<{
@@ -37,7 +39,7 @@ export function LoginPage({ navigate }: LoginPageProps) {
           requireInviteCode: Boolean(res.requireInviteCode),
         }),
       )
-      .catch(() => {});
+      .catch(() => setPubInfoError(true));
   }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -50,7 +52,7 @@ export function LoginPage({ navigate }: LoginPageProps) {
         method: 'POST',
         body: JSON.stringify(
           mode === 'register'
-            ? { username, password, subject, inviteCode: inviteCode.trim() }
+            ? { username, displayName, password, subject, inviteCode: inviteCode.trim() }
             : { username, password },
         ),
       });
@@ -107,29 +109,52 @@ export function LoginPage({ navigate }: LoginPageProps) {
             {mode === 'login' ? '登录工作台' : '注册教师账号'}
           </h1>
           <p className="mt-1 text-sm text-muted">
-            {mode === 'login' ? '登录后可以生成、修改和管理你的课堂游戏。' : '只需要用户名和密码。'}
+            {mode === 'login' ? '登录后可以生成、修改和管理你的课堂游戏。' : '设置登录用户名、显示名称和密码。'}
           </p>
 
-          {mode === 'register' && pubInfo.initialRegisterCredits > 0 && (
+          {mode === 'register' && pubInfo && pubInfo.initialRegisterCredits > 0 && (
             <div className="mt-4 flex items-center gap-2 rounded-xl bg-chalk-soft px-3.5 py-2.5 text-[13px] font-medium text-chalk-ink">
               <Gift className="h-4 w-4 shrink-0" />
-              注册送 {pubInfo.initialRegisterCredits} 积分，够做几个小游戏试试
+              注册赠送 {pubInfo.initialRegisterCredits} 积分，可用于生成课堂游戏
             </div>
           )}
 
-          <form onSubmit={handleSubmit} className="mt-5 space-y-4">
+          {mode === 'login' && <p className="mt-3 text-xs text-muted">忘记密码？请联系管理员重置</p>}
+
+          <form onSubmit={handleSubmit} className="mt-4 space-y-4">
             <div>
-              <label className="field-label" htmlFor="login-username">用户名</label>
+              <label className="field-label" htmlFor="login-username">{mode === 'register' ? '登录用户名' : '用户名'}</label>
               <input
                 id="login-username"
                 required
+                minLength={2}
+                maxLength={24}
+                pattern={mode === 'register' ? '[A-Za-z0-9_一-龥]{2,24}' : undefined}
+                title="2~24 位中英文、数字或下划线"
                 autoComplete="username"
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
-                placeholder="例如：王老师 或 teacher01"
+                placeholder="例如：teacher01 或 wanglaoshi"
                 className="input py-2.5"
               />
+              {mode === 'register' && <p className="mt-1 text-xs text-faint">2~24 位中英文、数字或下划线；英文区分大小写，用于登录且注册后不可修改</p>}
             </div>
+            {mode === 'register' && (
+              <div>
+                <label className="field-label" htmlFor="register-display-name">显示名称</label>
+                <input
+                  id="register-display-name"
+                  required
+                  maxLength={40}
+                  autoComplete="name"
+                  value={displayName}
+                  onChange={(e) => setDisplayName(e.target.value)}
+                  placeholder="例如：王老师（会显示在账号和管理列表中）"
+                  className="input py-2.5"
+                />
+                <p className="mt-1 text-xs text-faint">登录时仍使用上面的登录用户名；显示名称之后可以修改</p>
+              </div>
+            )}
             <div>
               <label className="field-label" htmlFor="login-password">密码</label>
               <input
@@ -138,6 +163,7 @@ export function LoginPage({ navigate }: LoginPageProps) {
                 type="password"
                 autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
                 minLength={mode === 'register' ? 6 : undefined}
+                maxLength={mode === 'register' ? 64 : undefined}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder={mode === 'register' ? '至少 6 位' : ''}
@@ -145,7 +171,7 @@ export function LoginPage({ navigate }: LoginPageProps) {
               />
             </div>
 
-            {mode === 'register' && pubInfo.requireInviteCode && (
+            {mode === 'register' && pubInfo?.requireInviteCode && (
               <div>
                 <label className="field-label" htmlFor="login-invite-code">
                   学校注册邀请码（必填）
@@ -193,14 +219,14 @@ export function LoginPage({ navigate }: LoginPageProps) {
               </div>
             )}
 
-            <button type="submit" disabled={loading} className="btn btn-primary btn-lg w-full">
+            <button type="submit" disabled={loading || (mode === 'register' && (!pubInfo || !pubInfo.allowRegistration))} className="btn btn-primary btn-lg w-full">
               {loading ? '请稍候' : mode === 'login' ? '登录' : '注册并登录'}
             </button>
           </form>
 
           <p className="mt-4 text-center text-sm text-muted">
             {mode === 'login' ? (
-              pubInfo.allowRegistration ? (
+              pubInfo?.allowRegistration ? (
                 <>
                   还没有账号？
                   <button type="button" onClick={() => switchMode('register')} className="font-semibold text-brand hover:underline">
@@ -208,7 +234,7 @@ export function LoginPage({ navigate }: LoginPageProps) {
                   </button>
                 </>
               ) : (
-                '暂未开放注册，请联系管理员开通账号'
+                pubInfo ? '暂未开放注册，请联系管理员开通账号' : pubInfoError ? '暂时无法获取注册状态，请刷新页面重试' : '正在检查注册状态…'
               )
             ) : (
               <>

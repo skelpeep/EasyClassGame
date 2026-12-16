@@ -72,7 +72,7 @@ adminRoutes.get('/users', (c) => {
   const db = getDb();
   const rows = db
     .prepare(
-      `SELECT u.id, u.username, u.role, u.credits, u.is_active, u.created_at,
+      `SELECT u.id, u.username, u.display_name, u.password_reset_required, u.role, u.credits, u.is_active, u.created_at,
               (SELECT COUNT(*) FROM games g WHERE g.user_id = u.id) AS game_count,
               (SELECT COALESCE(SUM(prompt_tokens + completion_tokens), 0) FROM credit_ledger l WHERE l.user_id = u.id) AS total_tokens
        FROM users u
@@ -83,6 +83,8 @@ adminRoutes.get('/users', (c) => {
   const users = rows.map((r) => ({
     id: Number(r.id),
     username: String(r.username),
+    displayName: String(r.display_name || r.username),
+    mustChangePassword: Number(r.password_reset_required) === 1,
     role: r.role as UserInfo['role'],
     credits: roundCredits(Number(r.credits)),
     isActive: Number(r.is_active) === 1,
@@ -98,11 +100,15 @@ adminRoutes.post('/users', async (c) => {
   const body = await c.req.json().catch(() => null);
   const username = String(body?.username ?? '').trim();
   const password = String(body?.password ?? '');
+  const displayName = String(body?.displayName ?? username).trim();
   const credits = Math.max(0, Math.round(Number(body?.credits ?? 100)));
   const role = body?.role === 'admin' ? 'admin' : 'teacher';
 
-  if (!username || password.length < 6 || password.length > 64) {
-    return c.json({ error: '请输入有效用户名和 6~64 位密码' }, 400);
+  if (!/^[a-zA-Z0-9_\u4e00-\u9fa5]{2,24}$/.test(username) || password.length < 6 || password.length > 64) {
+    return c.json({ error: '登录用户名需为 2~24 位中英文、数字或下划线，密码需为 6~64 位' }, 400);
+  }
+  if (!displayName || displayName.length > 40) {
+    return c.json({ error: '显示名称需为 1~40 个字符' }, 400);
   }
 
   try {
@@ -114,9 +120,9 @@ adminRoutes.post('/users', async (c) => {
 
       const res = db
         .prepare(
-          `INSERT INTO users (username, password_hash, role, credits, is_active) VALUES (?, ?, ?, ?, 1)`,
+          `INSERT INTO users (username, display_name, password_hash, password_reset_required, role, credits, is_active) VALUES (?, ?, ?, 1, ?, ?, 1)`,
         )
-        .run(username, hashPassword(password), role, credits);
+        .run(username, displayName, hashPassword(password), role, credits);
 
       const insertedId = Number(res.lastInsertRowid);
       if (credits > 0) {
@@ -169,7 +175,7 @@ adminRoutes.patch('/users/:id', async (c) => {
     }
     if (hasNewPassword) {
       db.prepare(
-        `UPDATE users SET password_hash = ?, token_version = token_version + 1 WHERE id = ?`,
+        `UPDATE users SET password_hash = ?, token_version = token_version + 1, password_reset_required = 1 WHERE id = ?`,
       ).run(hashPassword(body.newPassword), userId);
     }
     return true;

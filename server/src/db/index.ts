@@ -21,6 +21,8 @@ export function getDb(): DatabaseSync {
     CREATE TABLE IF NOT EXISTS users (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       username TEXT NOT NULL UNIQUE,
+      display_name TEXT NOT NULL DEFAULT '',
+      password_reset_required INTEGER NOT NULL DEFAULT 0,
       password_hash TEXT NOT NULL,
       role TEXT NOT NULL DEFAULT 'teacher',
       credits INTEGER NOT NULL DEFAULT 0,
@@ -130,6 +132,9 @@ export function getDb(): DatabaseSync {
   ensureColumn('credit_ledger', 'model_name', "TEXT NOT NULL DEFAULT ''");
   ensureColumn('credit_ledger', 'official_yuan', 'REAL NOT NULL DEFAULT 0');
   ensureColumn('users', 'subject', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn('users', 'display_name', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn('users', 'password_reset_required', 'INTEGER NOT NULL DEFAULT 0');
+  db.exec(`UPDATE users SET display_name = username WHERE display_name = ''`);
   ensureColumn('users', 'token_version', 'INTEGER NOT NULL DEFAULT 0');
 
   // Seed default reference pricing for common models (INSERT OR IGNORE never overwrites admin edits)
